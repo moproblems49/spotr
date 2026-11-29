@@ -3,7 +3,8 @@
 // Not the default landing tab, so this only needs to load once someone actually switches to it.
 import { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from "react";
 import { createPortal } from "react-dom";
-import { cvt, dKey, dateFromKey, devWarn, uid } from "../engine/core.js";import { sessionVolume } from "../engine/workout.js";
+import { cvt, dKey, dateFromKey, devWarn, uid, fmtWorkoutDuration } from "../engine/core.js";
+import { sessionVolume } from "../engine/workout.js";
 import { EXERCISE_DB } from "../engine/exercises.js";
 import { calcWeeklyStreak, storeStreak, prsBySession } from "../engine/insights.js";
 import { F, MONO, Icon, Avatar, MuscleIcon, Skeleton, Sheet, NAV_CLEARANCE, toast, haptic, sb, shareLink, getDiscoverSubTab, setDiscoverSubTabValue, SUPABASE_URL, SUPABASE_KEY, ExerciseDetail, SectionLabel, FlatRow, ThemeMark, normalizePostRow, safeMediaSrc, shareOrigin, PostCard, pinnedPostIds, PullToRefresh } from "../App.jsx";
@@ -567,7 +568,7 @@ async function fetchExplore(token, offset, limit) {
 const openPost = id => { haptic("tap"); window.dispatchEvent(new CustomEvent("seshd:open-post", { detail: { id } })); };
 // A real session shorter than a minute read "0m" beside its own volume (Muse, Nov 28).
 // Floors, like PostCard's TIME tile, so the strip tile and the card it opens never disagree.
-const fmtMins = secs => { const n = Number(secs) || 0; if (n > 0 && n < 60) return "<1m"; const m = Math.floor(n / 60); return m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}` : `${m}m`; };
+const fmtMins = secs => fmtWorkoutDuration(secs);
 
 // THE STRIP IS A DRAW, NOT A FIXED TOP 9 (Mo: "random recent posts you have not seen… refresh to see
 // different posts"). From the newest EXPLORE_POOL strangers' posts it picks 9, preferring posts it
@@ -665,7 +666,7 @@ function ExploreSection({ store, currentUserId, following, token, C, unit, onSee
                   </div>
                   {vol > 0 && <div style={{ fontSize:11, color:C.text, fontFamily:MONO, fontVariantNumeric:"tabular-nums" }}>{vol.toLocaleString()} {p.unit || unit}</div>}
                   {nEx > 0 && <div data-explore-meta style={{ fontSize:10, color:C.sub, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>
-                    {nEx} exercise{nEx === 1 ? "" : "s"}{w?.duration ? ` · ${fmtMins(w.duration)}` : ""}
+                    {nEx} exercise{nEx === 1 ? "" : "s"}{fmtMins(w?.duration) ? ` · ${fmtMins(w.duration)}` : ""}
                   </div>}
                 </div>
               )}

@@ -6,7 +6,8 @@ globalThis.localStorage = { getItem: k => (_ls.has(k) ? _ls.get(k) : null), setI
 globalThis.window = undefined;
 let fails = 0;
 const check = (l, c, d) => { if (c) console.log(`PASS ${l}`); else { fails++; console.log(`FAIL ${l}${d ? " — " + d : ""}`); } };
-const { trainedForAWeek } = await import("./app.mjs");
+const { trainedForAWeek, nextReviewLabel } = await import("./app.mjs");
+const { fmtWorkoutDuration } = await import("../src/engine/core.js");
 const dk = t => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; };
 const NOW = new Date(2026, 10, 29, 9, 0).getTime();           // a Sunday morning, local
 const day = n => dk(NOW - n * 864e5);
@@ -23,5 +24,27 @@ check("a malformed key is ignored, not crashed on", trainedForAWeek({ history: {
 // 23:00 seven local days ago still counts as seven days (local-day comparison, not instants).
 const late = new Date(NOW - 7 * 864e5); late.setHours(23, 0, 0, 0);
 check("a late-evening first session seven days ago counts", trainedForAWeek({ history: { [dk(late.getTime())]: { s: {} } } }, NOW) === true);
+
+// NEXT REVIEW LABEL (Muse, Nov 29): the header promised "Sunday" while the gate above held the
+// review until first-day + 7. The label is that rule turned into a date. NOW is a Sunday.
+const wkNow = day(0);                                           // NOW is Sunday, so today is the week key
+const rv = (weekKey) => ({ weekKey, date: weekKey, summary: "x", actions: [] });
+check("[next] first session 6 days ago, Sunday -> tomorrow, not today",
+  nextReviewLabel({ history: hist(6, 2), weeklyReview: rv(day(7)) }, NOW) === "tomorrow",
+  nextReviewLabel({ history: hist(6, 2), weeklyReview: rv(day(7)) }, NOW));
+check("[next] trained a while, stale review on Sunday -> today",
+  nextReviewLabel({ history: hist(30, 1), weeklyReview: rv(day(7)) }, NOW) === "today");
+const wed = NOW + 3 * 864e5;
+const curLabel = nextReviewLabel({ history: hist(30, 1), weeklyReview: rv(wkNow) }, wed);
+check("[next] this week's review exists, Wednesday -> next Sunday by name",
+  curLabel === new Date(NOW + 7 * 864e5).toLocaleDateString(undefined, { weekday: "long" }), curLabel);
+check("[next] stale review but no training this week -> waits for a workout",
+  nextReviewLabel({ history: hist(30, 20), weeklyReview: rv(day(7)) }, NOW) === "after your next workout");
+// DURATION: a timer left running is unknown, not 25h 39m.
+check("[dur] 25h 39m forgotten timer -> unknown", fmtWorkoutDuration(92369) === null);
+check("[dur] 25 seconds -> <1m", fmtWorkoutDuration(25) === "<1m");
+check("[dur] 1h 12m", fmtWorkoutDuration(72 * 60) === "1h 12m");
+check("[dur] minutes-only form", fmtWorkoutDuration(72 * 60, { hours: false }) === "72m");
+check("[dur] zero/missing -> unknown", fmtWorkoutDuration(0) === null && fmtWorkoutDuration(undefined) === null);
 console.log(`\n${fails === 0 ? "ALL PASS" : fails + " FAIL(S)"}`);
 process.exit(fails ? 1 : 0);

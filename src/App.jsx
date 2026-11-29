@@ -1,4 +1,4 @@
-// v178091717104
+// v178091717105
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -21,7 +21,7 @@ import { createPortal } from "react-dom";
 import { DndContext, PointerSensor, TouchSensor, KeyboardSensor, useSensor, useSensors, closestCenter } from "@dnd-kit/core";
 import { SortableContext, useSortable, verticalListSortingStrategy, arrayMove, sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { LBS_PER_KG, cvt, dKey, dateFromKey, dateKeyOf, devError, devWarn, freshRecovery, uid, workingDone } from "./engine/core.js";
+import { fmtWorkoutDuration, LBS_PER_KG, cvt, dKey, dateFromKey, dateKeyOf, devError, devWarn, freshRecovery, uid, workingDone } from "./engine/core.js";
 import { recoveryTimeHours, recoveryVerdict, computeBodyBattery, computeBodyBatteryTimeline, readRecoveryFrom } from "./engine/health.js";
 import { historySetsSummary, getExerciseSessions, topSet, calc1RM, detectDeloadNeeded, epley1RM, getLastExerciseSession, getSetPRTypes, historyMaxPRs, isOneSidedBarbell, matchesSession, postWorkoutPayload, progSetCount, progSetsReps, sessionPRNames, sessionVolume, sessionWins, suggestNextSet, trainingLoadRatio } from "./engine/workout.js";
 import { setKindOf, isLiftExercise, EXERCISE_DB, exEquipment, resolveMuscle, setCustomExerciseRegistry, _exNorm, canonicalExName, getExEntry, getMuscle, suggestExerciseSubstitutes, getExerciseSecondaries, MUSCLE_REGION_MAP, _regionsFor, _cleanMuscle } from "./engine/exercises.js";
@@ -5561,7 +5561,7 @@ export function aiAuthHeaders() {
 }
 
 
-export { trainedForAWeek, daysSinceMuscleTrained, computeBodyBatteryTimeline, computeBodyBattery, freshRecovery, muscleReadiness, markSettingsEdit, trainingLoadRatio, strengthScoreHistory, readRecoveryFrom, recoveryVerdict, postWorkoutPayload, epley1RM, calc1RM, getSetPRTypes, suggestNextSet, detectDeloadNeeded, dominantSource, sessionVolume, workingDone, progSetCount, stripProgramPlug, sessionWins, topSet, alreadyWroteHealth, markWroteHealth, plateColor, readWorkoutHeartRate, attachWorkoutHr, backfillMissingHr, recoveryTimeHours, sb }; // for the sim harness — pure functions
+export { trainedForAWeek, nextReviewLabel, daysSinceMuscleTrained, computeBodyBatteryTimeline, computeBodyBattery, freshRecovery, muscleReadiness, markSettingsEdit, trainingLoadRatio, strengthScoreHistory, readRecoveryFrom, recoveryVerdict, postWorkoutPayload, epley1RM, calc1RM, getSetPRTypes, suggestNextSet, detectDeloadNeeded, dominantSource, sessionVolume, workingDone, progSetCount, stripProgramPlug, sessionWins, topSet, alreadyWroteHealth, markWroteHealth, plateColor, readWorkoutHeartRate, attachWorkoutHr, backfillMissingHr, recoveryTimeHours, sb }; // for the sim harness — pure functions
 
 
 export { historySetsSummary, exerciseProgressed, getExerciseTrend, loadIncrement, parseRepRange } from "./engine/workout.js";
@@ -9451,7 +9451,7 @@ export const PostCard = memo(function PostCard({ post, store, currentUserId, onK
                 </div>
                 <div style={{ display:"flex", gap:10 }}>
                   <div style={{ textAlign:"center" }}>
-                    <div style={{ fontSize:12, fontWeight:800, color:C.text, fontFamily:MONO, fontVariantNumeric:"tabular-nums" }}>{post.workout.duration > 0 && post.workout.duration < 60 ? "<1m" : `${Math.floor(post.workout.duration/60)}m`}</div>
+                    <div style={{ fontSize:12, fontWeight:800, color:C.text, fontFamily:MONO, fontVariantNumeric:"tabular-nums" }}>{fmtWorkoutDuration(post.workout.duration, { hours: false }) || "—"}</div>
                     <div style={{ fontSize:10, color:C.sub, letterSpacing:0.8, marginTop:1 }}>TIME</div>
                   </div>
                   <div style={{ textAlign:"center" }}>
@@ -14280,6 +14280,19 @@ function WorkoutTracker({ store, setStore, onShareWorkout, onSaveWorkout, onSave
               return;
             }
             let v = fresh ? "" : String(curVal == null ? "" : curVal);
+            // "." as the FIRST key keeps the whole number on screen instead of replacing it: with
+            // 1 mi showing, ". 2" means 1.2, not 0.2 (Muse, Nov 29). "On screen" includes the grey
+            // last-time hint on an empty field, the same base the +/- stepper starts from. A value
+            // that already has a decimal is replaced as before.
+            if (fresh && ch === ".") {
+              let shown = String(curVal == null ? "" : curVal);
+              if (shown === "" && set.type !== "warmup" && ex.name) {
+                const prevSet = getPrev(store, ex.name, ex.sets.slice(0, focusedSet.si).filter(s => s.type !== "warmup").length, unit);
+                const h = prevSet ? (field === "weight" ? prevSet.w : prevSet.r) : null;
+                shown = h == null ? "" : String(h);
+              }
+              v = /^\d+$/.test(shown) ? shown : "";
+            }
             if (fresh) freshFocusRef.current = false;
             if (ch === ".") {
               if (v.includes(".")) return;        // one decimal only
@@ -17510,7 +17523,7 @@ function ProfileScreen({ userId, store, setStore, onOpenCoach, currentUserId, on
               }}>
                 <span>Weekly Review</span>
                 <span style={{ fontSize:11, fontWeight:700, opacity:0.8 }}>
-                  {current ? (nTotal ? `${nDone}/${nTotal} targets done` : "ready") : (store.weeklyReview || trainedForAWeek(store) ? "lands Sunday" : "after week one")}
+                  {current ? (nTotal ? `${nDone}/${nTotal} targets done` : "ready") : (store.weeklyReview || trainedForAWeek(store) ? `lands ${nextReviewLabel(store)}` : "after week one")}
                 </span>
               </button>
             );
@@ -18905,6 +18918,29 @@ function trainedForAWeek(store, now = Date.now()) {
   const days = Math.round((dateFromKey(dKey(new Date(now))).getTime() - dateFromKey(first).getTime()) / 864e5);
   return days >= 7;
 }
+// When the next review will actually be written, as a short label. Both screens used to promise
+// "Sunday", which is wrong for anyone inside their first week: the trainedForAWeek gate holds the
+// review until the first logged day is 7 days old, which can be any weekday (Muse, Nov 29 — first
+// session Nov 23, so no review on Sunday Nov 29; it lands Monday). This is that same rule turned
+// into a date: the later of "the next Sunday after the current review" and "first day + 7".
+function nextReviewLabel(store, now = Date.now()) {
+  const today = dateFromKey(dKey(new Date(now)));
+  const wkStart = dateFromKey(weekKeyFor(new Date(now)));
+  const current = store.weeklyReview?.weekKey === weekKeyFor(new Date(now));
+  let due = current ? new Date(wkStart.getTime() + 7 * 864e5) : today;
+  const first = firstTrainingDayKey(store);
+  if (first) {
+    const eligible = new Date(dateFromKey(first).getTime() + 7 * 864e5);
+    if (eligible > due) due = eligible;
+  }
+  const days = Math.round((due.getTime() - today.getTime()) / 864e5);
+  // The generator also skips a week with no training in it, so "today" would be a false promise.
+  if (days <= 0 && !current && !trainedInLastWeek(store)) return "after your next workout";
+  if (days <= 0) return "today";
+  if (days === 1) return "tomorrow";
+  if (days < 7) return due.toLocaleDateString(undefined, { weekday: "long" });
+  return due.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
 async function generateWeeklyReview(store, unit) {
   // Fresh recovery snapshot on native so the review can factor it in (no-op on web).
   try { const rec = await readRecovery(); if (rec) store.recovery = rec; } catch (e) {}
@@ -19011,7 +19047,7 @@ function AICoachSheet({ open, store, setStore, unit, C, onClose, reviewStatus })
                 moment, and is not rewritten until next Sunday. It used to say "Week of <Sun – Sat>",
                 which claims the whole current week, so a review written on day one read as a stale
                 summary of a week still in progress (Muse, Nov 28). Say what it actually covers. */}
-            {review && <div data-review-range style={{ fontSize:11, color:C.sub, marginTop:2 }}>{fmtCover(review)} · next review Sunday</div>}
+            {review && <div data-review-range style={{ fontSize:11, color:C.sub, marginTop:2 }}>{fmtCover(review)} · next review {nextReviewLabel(store)}</div>}
           </div>
           <button onClick={onClose} aria-label="Close" style={{ background:"none", border:"none", color:C.sub, fontSize:24, cursor:"pointer", lineHeight:1, padding:"6px 10px" }}>×</button>
         </div>

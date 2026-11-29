@@ -3549,6 +3549,25 @@ Mo forwarded Muse's list unread with "check these are real bugs". Measured each 
   "UTC timestamps" were real `created_at` values (the noon-stamped one came from the pre-Nov-23
   guest migration) and `timeAgo` already clamps at 0.
 
+## ★ MUSE'S SIXTH PASS (Nov 29 2026): ONE LABEL, ONE KEY, ONE FORGOTTEN TIMER
+- **"Weekly Review did not regenerate on Sunday" — the generator was RIGHT and the label lied.**
+  alexlifts' first logged day is Nov 23, so on Sunday Nov 29 the `trainedForAWeek` gate (first day
+  + 7) still held the review; ai_usage shows no call for that account that day, while Mo's account
+  generated normally. Both the sheet header ("next review Sunday") and the profile button ("lands
+  Sunday") hardcoded a day. `nextReviewLabel(store, now)` is the gate turned into a date: the later
+  of "next Sunday after the current review" and "first day + 7", plus "after your next workout" when
+  the week has no training (the generator skips that too). Guard: `sim_reviewgate` [next].
+  **The weekly-review week key is SUNDAY-anchored** (`weekKeyFor`), unlike the streak and the
+  Sunday push SQL, which are Monday-anchored. Different features, both deliberate; do not merge.
+- **"." as the first key reset the distance to "0."** — the keypad's select-on-focus replaced the
+  value before the decimal. A leading "." now keeps a WHOLE number already on screen (including the
+  grey last-time hint, the stepper's own base); a value that already has a decimal is replaced as
+  before. Guard: `pw_setkind` 1b (red-proofed: old code reads "0.5").
+- **"25h 39m" on Explore was Mo's own Jul 25 card, a timer left running.** Display rule, not a data
+  edit: `fmtWorkoutDuration` (engine/core.js) returns null over 5 hours (the importer's ceiling), so
+  the post card shows "—" and Explore omits it. The real duration is unknowable, so the row stays.
+- **Sessions vs days** on the weekly card is by design (it counts training days; Nov 23).
+
 ## ★★ A SET'S TWO NUMBERS ARE NOT ALWAYS LOAD × REPS (Muse's fifth pass, Nov 28 2026)
 Three real bugs, one cause: every set stores `{weight, reps}`, and every volume/PR path multiplied
 them as if it were a lift. A cardio row stores MINUTES + DISTANCE; a plank stores optional load +

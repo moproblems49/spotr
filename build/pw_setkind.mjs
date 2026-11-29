@@ -64,6 +64,16 @@ const dist = await p.evaluate(() => (document.querySelectorAll('[data-set-field=
 check("typing 1 . 2 logs 1.2 mi, not 12", dist === "1.2", `field reads "${dist}"`);
 await p.evaluate(() => document.querySelector('button[aria-label="Hide keypad"]')?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })));
 await p.waitForTimeout(700);
+// 1b. "." as the FIRST key on a field showing 1 keeps the 1 (Muse, Nov 29: it reset to "0.").
+const reopen = async () => { await p.evaluate(() => document.querySelectorAll('[data-set-field="reps"]')[0].click()); await p.waitForTimeout(500); };
+const hide = async () => { await p.evaluate(() => document.querySelector('button[aria-label="Hide keypad"]')?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }))); await p.waitForTimeout(700); };
+await reopen(); await press(p, "1"); await hide();
+const one = await p.evaluate(() => (document.querySelectorAll('[data-set-field="reps"]')[0].textContent || "").trim());
+check("[control] the field now reads 1", one === "1", `"${one}"`);
+await reopen(); await press(p, "."); await press(p, "5"); await p.waitForTimeout(300);
+const dot = await p.evaluate(() => (document.querySelectorAll('[data-set-field="reps"]')[0].textContent || "").trim());
+check("a leading . on a field showing 1 gives 1.5, not 0.5", dot === "1.5", `field reads "${dot}"`);
+await hide();
 
 // 2. a plank row says sec, and its pad says SECONDS
 const plankLabel = await p.evaluate(() => {

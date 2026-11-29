@@ -97,4 +97,17 @@ function freshRecovery(store, now) {
 
 const uid = () => Math.random().toString(36).slice(2,10);
 
-export { IS_DEV, devWarn, devError, dateKeyOf, dateFromKey, workingDone, dKey, LBS_TO_KG, LBS_PER_KG, cvt, uid, RECOVERY_MAX_AGE_MS, freshRecovery };
+// A workout's elapsed time as a card shows it. Over 5 hours is a timer left running, not a
+// session (one real card read "25h 39m"), so it is unknown and the caller shows nothing. Same
+// 5-hour ceiling the importer applies. Under a minute is "<1m", never "0m".
+const MAX_SESSION_SECS = 5 * 3600;
+function fmtWorkoutDuration(secs, { hours = true } = {}) {
+  const n = Number(secs) || 0;
+  if (n <= 0 || n > MAX_SESSION_SECS) return null;
+  if (n < 60) return "<1m";
+  const m = Math.floor(n / 60);
+  if (!hours || m < 60) return `${m}m`;
+  return `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}`;
+}
+
+export { fmtWorkoutDuration, MAX_SESSION_SECS, IS_DEV, devWarn, devError, dateKeyOf, dateFromKey, workingDone, dKey, LBS_TO_KG, LBS_PER_KG, cvt, uid, RECOVERY_MAX_AGE_MS, freshRecovery };
