@@ -8,5 +8,10 @@
       "source": "/p/:id",
       "destination": "/api/post-landing?id=:id"
     }
-  ]
+  ],
+  "functions": {
+    "api/ai.js": {
+      "maxDuration": 60
+    }
+  }
 }

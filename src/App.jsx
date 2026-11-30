@@ -1,4 +1,4 @@
-// v178091717105
+// v178091717106
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -18998,7 +18998,9 @@ async function generateWeeklyReview(store, unit) {
     }),
   });
   if (res.status === 401) return { error: "auth" };
-  if (!res.ok) return { error: "failed" };
+  // The status rides back so the caller can REPORT it — a failed review used to vanish with
+  // nothing logged anywhere, which is how "it did not regenerate" took two passes to diagnose.
+  if (!res.ok) return { error: "failed", status: res.status };
   const data = await res.json();
   const raw = (data.content || []).filter(b => b.type === "text").map(b => b.text).join("\n").trim();
   let summary = raw, parsedActions = [];
@@ -19011,13 +19013,17 @@ async function generateWeeklyReview(store, unit) {
       .slice(0, 4)
       .map((text, i) => ({ id: `${Date.now()}_${i}`, text, done: false }));
   }
-  if (!summary) return { error: "failed" };
+  if (!summary) return { error: "failed", status: "empty" };
   return { summary, actions: parsedActions, stats: ctx.weekStats || null };
 }
 
 // Renders the STORED weekly review (no API call here — see generateWeeklyReview).
-function AICoachSheet({ open, store, setStore, unit, C, onClose, reviewStatus }) {
+function AICoachSheet({ open, store, setStore, unit, C, onClose, reviewStatus, onRetry }) {
   const review = store.weeklyReview || null;
+  // This week's review should exist but the attempt failed: say so, and offer the retry, instead
+  // of promising "next review today" over last week's text.
+  const stale = !!review && review.weekKey !== weekKeyFor();
+  const failed = reviewStatus === "error" && (stale || !review);
   const toggleAction = (id) => {
     haptic("tap");
     setStore(p => {
@@ -19047,10 +19053,16 @@ function AICoachSheet({ open, store, setStore, unit, C, onClose, reviewStatus })
                 moment, and is not rewritten until next Sunday. It used to say "Week of <Sun – Sat>",
                 which claims the whole current week, so a review written on day one read as a stale
                 summary of a week still in progress (Muse, Nov 28). Say what it actually covers. */}
-            {review && <div data-review-range style={{ fontSize:11, color:C.sub, marginTop:2 }}>{fmtCover(review)} · next review {nextReviewLabel(store)}</div>}
+            {review && <div data-review-range style={{ fontSize:11, color:C.sub, marginTop:2 }}>{fmtCover(review)} · {reviewStatus === "generating" && stale ? "writing this week's…" : failed ? "this week's didn't load" : `next review ${nextReviewLabel(store)}`}</div>}
           </div>
           <button onClick={onClose} aria-label="Close" style={{ background:"none", border:"none", color:C.sub, fontSize:24, cursor:"pointer", lineHeight:1, padding:"6px 10px" }}>×</button>
         </div>
+        {failed && (
+          <div data-review-failed style={{ display:"flex", alignItems:"center", justifyContent:"space-between", gap:10, background:C.surface, border:`1px solid ${C.border}`, borderRadius:12, padding:"10px 12px", marginBottom:12 }}>
+            <div style={{ fontSize:13, color:C.text, lineHeight:1.4 }}>Couldn't write this week's review.</div>
+            <button onClick={() => { haptic("tap"); onRetry && onRetry(); }} style={{ flexShrink:0, background:C.primary, color:C.onPrimary, border:"none", borderRadius:10, padding:"8px 12px", fontSize:13, fontWeight:700, cursor:"pointer", fontFamily:F }}>Try again</button>
+          </div>
+        )}
         {reviewStatus === "generating" && !review && (
           <div style={{ padding:"40px 0", textAlign:"center", color:C.sub }}>
             <div style={{ fontSize:13 }}>Reviewing your week…</div>
@@ -19231,6 +19243,18 @@ function AppInner() {
   // renders the stored copy, so reopening it never re-calls the API.
   const [reviewStatus, setReviewStatus] = useState("idle");
   const reviewAttemptRef = useRef(null);
+  // ★ A FAILED REVIEW HAD NO WAY BACK (Muse, Nov 30). The attempt key allowed ONE try per app run,
+  // and a failure left last week's review on screen under "next review today" with nothing
+  // telling anyone it had failed. Bumping this nonce re-arms the attempt; the sheet's Try again
+  // and the next foreground both do it.
+  const [reviewRetry, setReviewRetry] = useState(0);
+  const retryWeeklyReview = useCallback(() => { reviewAttemptRef.current = null; setReviewRetry(n => n + 1); }, []);
+  useEffect(() => {
+    if (reviewStatus !== "error") return;
+    const onVis = () => { if (document.visibilityState === "visible") retryWeeklyReview(); };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, [reviewStatus, retryWeeklyReview]);
   useEffect(() => {
     if (!dbReady || isGuest || !currentUserId) return;
     const wk = weekKeyFor();
@@ -19254,14 +19278,15 @@ function AppInner() {
           toast("Your weekly review is ready", "success", { label: "View", onAction: () => setShowCoach(true) });
         } else {
           setReviewStatus(r?.error === "auth" ? "idle" : "error");
+          if (r?.error !== "auth" && r?.error !== "no_data") reportError(`weekly review failed: ${r?.error || "?"} ${r?.status ?? ""}`, "", "weekly_review");
         }
-      } catch (e) { if (!cancelled) setReviewStatus("error"); }
+      } catch (e) { if (!cancelled) { setReviewStatus("error"); reportError(`weekly review threw: ${e?.message || e}`, e?.stack, "weekly_review"); } }
     })();
     return () => { cancelled = true; };
     // store.history is a dep because history loads AFTER dbReady flips — without it the
     // trained-last-week gate would see an empty history once and never re-check.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dbReady, isGuest, currentUserId, store.weeklyReview?.weekKey, store.history]);
+  }, [dbReady, isGuest, currentUserId, store.weeklyReview?.weekKey, store.history, reviewRetry]);
 
   // One-time merge of misnamed custom exercises into canonical built-ins (CUSTOM_MERGE_MAP_V1).
   // Waits for history to hydrate (same reason as the weekly-review effect above), runs the whole
@@ -23180,7 +23205,7 @@ function AppInner() {
           -webkit-touch-callout: none;
         }
       `}</style>
-      <AICoachSheet open={showCoach} store={store} setStore={setStore} unit={unit} C={C} reviewStatus={reviewStatus} onClose={() => setShowCoach(false)}/>
+      <AICoachSheet open={showCoach} store={store} setStore={setStore} unit={unit} C={C} reviewStatus={reviewStatus} onRetry={retryWeeklyReview} onClose={() => setShowCoach(false)}/>
       {showWrapped && <Suspense fallback={null}><WrappedModal store={store} C={C} range={typeof showWrapped === "object" ? showWrapped : null} onClose={() => setShowWrapped(false)} onPostToFeed={handleNewPost}/></Suspense>}
       {renderGlobalHosts()}
 
