@@ -3549,6 +3549,22 @@ Mo forwarded Muse's list unread with "check these are real bugs". Measured each 
   "UTC timestamps" were real `created_at` values (the noon-stamped one came from the pre-Nov-23
   guest migration) and `timeAgo` already clamps at 0.
 
+## ★ THE WEEKLY REVIEW FAILED SILENTLY AND HAD NO WAY BACK (Muse's seventh pass, Nov 30 2026)
+The Nov 29 label fix was right and not the whole story: on Monday alexlifts' `ai_usage` shows ONE
+call, so the review DID try to regenerate, and nothing was written. The attempt key allowed one try
+per app run and a failure left last week's review on screen under "next review today", with nothing
+logged. **The cause of that one failure is unknown** — the proxy's errors never reached us — so the
+fix is to make the next one visible and recoverable: `generateWeeklyReview` returns the HTTP status,
+the effect reports failures to `client_errors` (source `weekly_review`), a `reviewRetry` nonce
+re-arms the attempt (the sheet's **Try again** and the next foreground both bump it), and the header
+reads "this week's didn't load" instead of promising today. Also `vercel.json` gives `api/ai.js`
+`maxDuration: 60`, since a 1,000-token Sonnet reply can outlast a short default and a timeout fits
+"call counted, nothing written". **Next time it fails, read `client_errors` for the status first.**
+Guard: `pw_reviewretry` (red-proofed: the old code shows exactly Muse's "next review today").
+**Still open, a product call for Mo:** dumbbell weight is logged per dumbbell and volume counts it
+once (80×10 = 800), with no "each" label. Strong counts it that way; doubling it would change every
+historical volume number.
+
 ## ★ MUSE'S SIXTH PASS (Nov 29 2026): ONE LABEL, ONE KEY, ONE FORGOTTEN TIMER
 - **"Weekly Review did not regenerate on Sunday" — the generator was RIGHT and the label lied.**
   alexlifts' first logged day is Nov 23, so on Sunday Nov 29 the `trainedForAWeek` gate (first day
