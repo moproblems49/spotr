@@ -1,4 +1,4 @@
-// v178091717107
+// v178091717108
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -16824,9 +16824,15 @@ function ProfileScreen({ userId, store, setStore, onOpenCoach, currentUserId, on
   const myWorkoutPosts = (store.posts||[]).filter(p => p.type === "workout" && p.userId === userId);
   const sharedSids = new Set(myWorkoutPosts.map(p => p.clientId).filter(Boolean).map(String));
   // Posts predating client_id can only be matched the old way; scope that to them alone.
+  // A post shared after midnight (before 05:00) also claims the PREVIOUS day: Mo's Pull B dated
+  // May 24 was shared at 02:37 on the 25th, missed its own key and counted twice in Workouts.
   const legacySharedKeys = new Set(
-    myWorkoutPosts.filter(p => !p.clientId)
-      .map(p => `${p.workout?.name}|${dKey(new Date(p.createdAt))}`)
+    myWorkoutPosts.filter(p => !p.clientId).flatMap(p => {
+      const d = new Date(p.createdAt), n = p.workout?.name;
+      const keys = [`${n}|${dKey(d)}`];
+      if (d.getHours() < 5) keys.push(`${n}|${dKey(new Date(d.getTime() - 864e5))}`);
+      return keys;
+    })
   );
   const profileHistoryItems = isMe ? (() => { const prBy = prsBySession(store.history); return Object.entries(store.history||{}).flatMap(([date, sessions]) =>
     Object.entries(sessions).map(([sid, sess]) => {
