@@ -1,4 +1,4 @@
-// v178091717106
+// v178091717107
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -3601,7 +3601,7 @@ function MuscleHeatmap({ store, setStore, currentUserId, token, unit = "lbs", C 
   );
 
   const title = mode === "readiness" ? "Training Readiness" : mode === "strength" ? "Strength Map" : "Muscles Trained";
-  const kicker = mode === "readiness" ? "TODAY" : mode === "strength" ? "VS STANDARDS" : "THIS WEEK";
+  const kicker = mode === "readiness" ? "TODAY" : mode === "strength" ? "VS STANDARDS" : "LAST 7 DAYS";
 
   return (
     <div style={{ marginTop:14, borderRadius:18, background:C.surface, border:`1px solid ${C.border}`, overflow:"hidden" }}>
@@ -3699,7 +3699,7 @@ function MuscleHeatmap({ store, setStore, currentUserId, token, unit = "lbs", C 
                 })}
               </div>
               <div style={{ padding:"6px 16px 14px", textAlign:"center", fontSize:10, color:C.muted }}>
-                4+ sets grows a muscle · 10–20 maximizes it
+                4+ sets grows a muscle · 10–20 maximizes it · compound lifts count half a set for helper muscles
               </div>
             </>
           ) : mode === "readiness" ? (
@@ -5230,7 +5230,7 @@ function buildCoachContext(store, unit) {
         const top = done.reduce((a, st) => (parseFloat(st.weight) || 0) > (parseFloat(a.weight) || 0) ? st : a, done[0]);
         return { name: ex.name, sets: done.length, topWeight: parseFloat(top.weight) || 0, topReps: parseFloat(top.reps) || 0 };
       }).filter(Boolean);
-      if (exs.length) recent.push({ date: d, name: s.dayName || s.name || "Workout", exercises: exs });
+      if (exs.length) recent.push({ date: d, inReviewedWeek: new Date(d + "T12:00:00").getTime() >= todayMs - 7 * 864e5 + 1, name: s.dayName || s.name || "Workout", exercises: exs });
     }
     if (recent.length >= 8) break;
   }
@@ -5296,6 +5296,28 @@ function buildCoachContext(store, unit) {
     }
   }
   const weekStats = { sessions: _wSessions, volume: Math.round(_wVolume), prs: prsThisWeek.length, topSet: _wTop ? { weight: _wTop.w, reps: _wTop.r, lift: _wTop.lift } : null };
+  // The week BEFORE the reviewed one, counted from history rather than left to the model.
+  // Without it the only thing the review knew about last week was the PREVIOUS review's own text
+  // (priorCoaching), which was written from whatever data existed then — so a 3-session week got
+  // called "your single-session start" (Muse, Dec 2). Same session rule as weekStats.
+  let _pSessions = 0, _pVolume = 0;
+  const _prevFromMs = _weekAgoMs - 7 * 864e5;
+  for (const d of dates) {
+    const t = new Date(d + "T12:00:00").getTime();
+    if (t < _prevFromMs || t >= _weekAgoMs) continue;
+    for (const s of Object.values(store.history[d] || {})) {
+      let counted = false;
+      for (const ex of (s.exercises || [])) for (const st of (ex.sets || [])) {
+        if (st.type === "warmup") continue;
+        const done = st.done === true || (st.done === undefined && parseFloat(st.reps) > 0);
+        if (!done) continue;
+        counted = true;
+        if (isLiftExercise(ex.name)) _pVolume += cvt(parseFloat(st.weight) || 0, s.unit || unit, unit) * (parseFloat(st.reps) || 0);
+      }
+      if (counted) _pSessions++;
+    }
+  }
+  const priorWeekStats = { sessions: _pSessions, volume: Math.round(_pVolume) };
   return {
     unit, sex,
     fatiguedMuscles,
@@ -5305,6 +5327,7 @@ function buildCoachContext(store, unit) {
     bodyweightTrend,
     prsThisWeek,
     weekStats,
+    priorWeekStats,
     consistency: { weeklyStreak: streak.count, thisWeek: streak.thisWeek, target: streak.target },
     recentSessions: recent,
     daysSinceMuscle: lastTrained,
@@ -5561,7 +5584,7 @@ export function aiAuthHeaders() {
 }
 
 
-export { trainedForAWeek, nextReviewLabel, daysSinceMuscleTrained, computeBodyBatteryTimeline, computeBodyBattery, freshRecovery, muscleReadiness, markSettingsEdit, trainingLoadRatio, strengthScoreHistory, readRecoveryFrom, recoveryVerdict, postWorkoutPayload, epley1RM, calc1RM, getSetPRTypes, suggestNextSet, detectDeloadNeeded, dominantSource, sessionVolume, workingDone, progSetCount, stripProgramPlug, sessionWins, topSet, alreadyWroteHealth, markWroteHealth, plateColor, readWorkoutHeartRate, attachWorkoutHr, backfillMissingHr, recoveryTimeHours, sb }; // for the sim harness — pure functions
+export { trainedForAWeek, nextReviewLabel, buildCoachContext, daysSinceMuscleTrained, computeBodyBatteryTimeline, computeBodyBattery, freshRecovery, muscleReadiness, markSettingsEdit, trainingLoadRatio, strengthScoreHistory, readRecoveryFrom, recoveryVerdict, postWorkoutPayload, epley1RM, calc1RM, getSetPRTypes, suggestNextSet, detectDeloadNeeded, dominantSource, sessionVolume, workingDone, progSetCount, stripProgramPlug, sessionWins, topSet, alreadyWroteHealth, markWroteHealth, plateColor, readWorkoutHeartRate, attachWorkoutHr, backfillMissingHr, recoveryTimeHours, sb }; // for the sim harness — pure functions
 
 
 export { historySetsSummary, exerciseProgressed, getExerciseTrend, loadIncrement, parseRepRange } from "./engine/workout.js";
@@ -14518,7 +14541,7 @@ function WorkoutTracker({ store, setStore, onShareWorkout, onSaveWorkout, onSave
                           sessions in one day read "1/3 workouts" beside a Friends Activity tile
                           saying "2 sessions" (Muse, Nov 23). The number was right; the noun lied. */}
                       {ws.count > 0
-                        ? `wk${ws.count === 1 ? "" : "s"} · ${ws.thisWeek}/${ws.target}`
+                        ? `wk${ws.count === 1 ? "" : "s"} · ${ws.thisWeek}/${ws.target} days`
                         : `day${ws.target === 1 ? "" : "s"}`}
                     </div>
                   </div>
@@ -18981,6 +19004,11 @@ async function generateWeeklyReview(store, unit) {
     "If a 'recovery' object is present (HRV, resting heart rate, sleep hours), factor it in: " +
     "poor recovery means moderate the plan; strong recovery means it's fine to push. " +
     "If 'priorCoaching' is present, note follow-through briefly — build on it, don't repeat it. " +
+    "(7) The reviewed week is ONLY the sessions in 'recentSessions' with inReviewedWeek=true; " +
+    "'weekStats' is its exact totals. Sessions with inReviewedWeek=false are from before it — never " +
+    "count them as this week (e.g. never say 'three lower sessions' unless three are inReviewedWeek). " +
+    "(8) For anything about the week before, use 'priorWeekStats' only. 'priorCoaching' is text from an " +
+    "earlier review and may be out of date: never repeat its numbers or session counts as fact. " +
     "No medical claims. Use the user's units. Speak directly to the lifter ('you'). " +
     "After your summary, output a line containing exactly 'ACTIONS:' on its own, then 2-4 concrete " +
     "targets for THIS coming week — one per line, each starting with '- ', specific numbers where " +

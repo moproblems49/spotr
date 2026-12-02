@@ -680,7 +680,7 @@ function ExploreSection({ store, currentUserId, following, token, C, unit, onSee
                 <span style={{ position:"absolute", left:0, right:0, bottom:0, padding:"14px 6px 5px", display:"flex", alignItems:"center", gap:4,
                   fontSize:10, fontWeight:700, color:"#fff", background:"linear-gradient(to top, rgba(0,0,0,0.66), rgba(0,0,0,0))" }}>
                   <span data-explore-avatar style={{ flexShrink:0, display:"flex" }}><Avatar user={author} size={16} C={C}/></span>
-                  <span style={{ overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>@{author.username}</span>
+                  <span style={{ overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{img && w?.name ? <span data-explore-photo-title style={{ display:"block", fontSize:11, overflow:"hidden", textOverflow:"ellipsis" }}>{w.name}</span> : null}@{author.username}</span>
                 </span>
               )}
             </button>
@@ -1175,7 +1175,7 @@ function FriendsActivityScreen({ store, currentUserId, C, unit, onBack, onUserCl
         <div style={{ flex:1, fontSize:18, fontWeight:700, color:C.text }}>Friends Activity</div>
       </div>
       <div style={{ padding:"14px" }}>
-        <div style={{ fontSize:11, fontWeight:700, color:C.sub, letterSpacing:1, marginBottom:12 }}>THIS WEEK</div>
+        <div style={{ fontSize:11, fontWeight:700, color:C.sub, letterSpacing:1, marginBottom:12 }}>LAST 7 DAYS</div>
         {friends.map((u) => {
           const isMe = u.id === currentUserId;
           const cached = friendStats[u.id];

@@ -114,8 +114,8 @@ await page.evaluate(() => {
 await page.waitForTimeout(2000);
 
 const body = await page.evaluate(() => document.body.innerText);
-check("0. the Friends Activity screen is up, headed THIS WEEK",
-  /Friends Activity/i.test(body) && /THIS WEEK/i.test(body), body.slice(0, 140).replace(/\n/g, " | "));
+check("0. the Friends Activity screen is up, headed LAST 7 DAYS",
+  /Friends Activity/i.test(body) && /LAST 7 DAYS/i.test(body), body.slice(0, 140).replace(/\n/g, " | "));
 
 // Read the "You" row's PR tile by position: the three tiles are Sessions / Volume / PRs.
 const myPrs = await page.evaluate(() => {

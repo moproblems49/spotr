@@ -3565,6 +3565,22 @@ Guard: `pw_reviewretry` (red-proofed: the old code shows exactly Muse's "next re
 once (80×10 = 800), with no "each" label. Strong counts it that way; doubling it would change every
 historical volume number.
 
+## ★ MUSE'S EIGHTH PASS (Dec 2 2026): TWO REAL, FIVE NOT
+- **REAL: the Weekly Review's numbers were right and its sentences were not.** The model only knew
+  the PREVIOUS week from `priorCoaching` (the old review's text, written when one session existed),
+  so it called a 3-session week "single-session"; and `recentSessions` mixes in sessions from before
+  the window, so a Nov 24 lower day became one of "three straight lower sessions". Context now
+  carries `priorWeekStats` (counted from history) and tags each session `inReviewedWeek`, and the
+  prompt forbids reusing `priorCoaching` numbers. Guard: `sim_reviewgate` [ctx], red-proofed both
+  halves. The 30% hamstring figure is real (`fatiguedMuscles`, the muscle map's Readiness tab).
+- **REAL, label only: the streak said "1 wk · 2/3" with no unit** — now "… 2/3 days". And the three
+  "this week" surfaces that are a ROLLING 7 days (Friends Activity, the Volume map) now say
+  LAST 7 DAYS; only the streak is a Monday-Sunday week, and it says days.
+- **NOT bugs:** per-muscle sets exceed total sets because compound lifts give helper muscles half a
+  set (now said under the map); Training drain is hidden on a rest day because it is 0; the
+  Explore photo tile is a photo post (it now also shows the workout name); the plate calculator's
+  "225" is a grey placeholder, not a value. Dumbbell "each" label still waits on Mo.
+
 ## ★ MUSE'S SIXTH PASS (Nov 29 2026): ONE LABEL, ONE KEY, ONE FORGOTTEN TIMER
 - **"Weekly Review did not regenerate on Sunday" — the generator was RIGHT and the label lied.**
   alexlifts' first logged day is Nov 23, so on Sunday Nov 29 the `trainedForAWeek` gate (first day

@@ -6,7 +6,7 @@ globalThis.localStorage = { getItem: k => (_ls.has(k) ? _ls.get(k) : null), setI
 globalThis.window = undefined;
 let fails = 0;
 const check = (l, c, d) => { if (c) console.log(`PASS ${l}`); else { fails++; console.log(`FAIL ${l}${d ? " — " + d : ""}`); } };
-const { trainedForAWeek, nextReviewLabel } = await import("./app.mjs");
+const { trainedForAWeek, nextReviewLabel, buildCoachContext } = await import("./app.mjs");
 const { fmtWorkoutDuration } = await import("../src/engine/core.js");
 const dk = t => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; };
 const NOW = new Date(2026, 10, 29, 9, 0).getTime();           // a Sunday morning, local
@@ -46,5 +46,24 @@ check("[dur] 25 seconds -> <1m", fmtWorkoutDuration(25) === "<1m");
 check("[dur] 1h 12m", fmtWorkoutDuration(72 * 60) === "1h 12m");
 check("[dur] minutes-only form", fmtWorkoutDuration(72 * 60, { hours: false }) === "72m");
 check("[dur] zero/missing -> unknown", fmtWorkoutDuration(0) === null && fmtWorkoutDuration(undefined) === null);
+
+// THE REVIEW MUST KNOW WHICH SESSIONS ARE THE REVIEWED WEEK (Muse, Dec 2). It called a 3-session
+// prior week "single-session" (it only had the previous review's text) and counted a lower day
+// from before the window as one of "three straight lower sessions". Real clock: buildCoachContext
+// reads Date.now(), so the fixture is built from it too.
+{
+  const T = Date.now(), k = n => dk(T - n * 864e5);
+  const sess = (name, ex) => ({ dayName: name, unit: "lbs", exercises: [{ name: ex, sets: [{ weight: "100", reps: "5", done: true, type: "normal" }] }] });
+  const history = {
+    [k(9)]: { a: sess("Lower A", "Barbell Back Squat"), b: sess("Upper A", "Barbell Bench Press") },
+    [k(8)]: { c: sess("Push A", "Barbell Bench Press") },
+    [k(4)]: { d: sess("Lower B", "Front Squat") }, [k(1)]: { e: sess("Lower C", "Barbell Back Squat") },
+  };
+  const ctx = buildCoachContext({ history, prEvents: [], bodyLog: [], weeklyTarget: 3 }, "lbs");
+  check("[ctx] prior week is counted from history", ctx.priorWeekStats && ctx.priorWeekStats.sessions === 3, JSON.stringify(ctx.priorWeekStats));
+  check("[ctx] reviewed week is 2 sessions", ctx.weekStats.sessions === 2, JSON.stringify(ctx.weekStats));
+  const inWk = ctx.recentSessions.filter(r => r.inReviewedWeek).map(r => r.name).sort();
+  check("[ctx] sessions are tagged in/out of the reviewed week", JSON.stringify(inWk) === '["Lower B","Lower C"]' && ctx.recentSessions.some(r => r.inReviewedWeek === false), JSON.stringify(ctx.recentSessions.map(r => [r.name, r.inReviewedWeek])));
+}
 console.log(`\n${fails === 0 ? "ALL PASS" : fails + " FAIL(S)"}`);
 process.exit(fails ? 1 : 0);
