@@ -3561,9 +3561,9 @@ reads "this week's didn't load" instead of promising today. Also `vercel.json` g
 `maxDuration: 60`, since a 1,000-token Sonnet reply can outlast a short default and a timeout fits
 "call counted, nothing written". **Next time it fails, read `client_errors` for the status first.**
 Guard: `pw_reviewretry` (red-proofed: the old code shows exactly Muse's "next review today").
-**Still open, a product call for Mo:** dumbbell weight is logged per dumbbell and volume counts it
-once (80×10 = 800), with no "each" label. Strong counts it that way; doubling it would change every
-historical volume number.
+**DECIDED (Mo, Dec 2 2026): dumbbells stay as Strong does it** — weight is per dumbbell, volume
+counts it once (80×10 = 800), no "each" label. Do not re-raise it. **Also decided the same day: new
+accounts do NOT auto-follow Mo's account.**
 
 ## ★ MUSE'S EIGHTH PASS (Dec 2 2026): TWO REAL, FIVE NOT
 - **REAL: the Weekly Review's numbers were right and its sentences were not.** The model only knew
@@ -3579,7 +3579,7 @@ historical volume number.
 - **NOT bugs:** per-muscle sets exceed total sets because compound lifts give helper muscles half a
   set (now said under the map); Training drain is hidden on a rest day because it is 0; the
   Explore photo tile is a photo post (it now also shows the workout name); the plate calculator's
-  "225" is a grey placeholder, not a value. Dumbbell "each" label still waits on Mo.
+  "225" is a grey placeholder, not a value. Dumbbells stay as Strong does it (Mo, Dec 2).
 
 ## ★ MUSE'S SIXTH PASS (Nov 29 2026): ONE LABEL, ONE KEY, ONE FORGOTTEN TIMER
 - **"Weekly Review did not regenerate on Sunday" — the generator was RIGHT and the label lied.**
