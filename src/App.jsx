@@ -1,4 +1,4 @@
-// v178091717108
+// v178091717109
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -5540,6 +5540,9 @@ export function aiEndpoint() { return API_BASE + "/api/ai"; }
 export function normalizePostRow(p, persistedInteractions = {}) {
   const persisted = persistedInteractions[p.id];
   const dbKudos = (p.kudos || []).map(k => k.user_id);
+  // When each like happened. Activity used to stamp a like with the POST's date, so a like given
+  // today on a 4-day-old workout read "4d" and sorted below older activity.
+  const kudosAt = kudosTimes(p.kudos);
   const dbComments = (p.comments || []).map(c => ({
     id: c.id, userId: c.user_id, text: c.text,
     likes: c.likes || [],
@@ -5565,9 +5568,20 @@ export function normalizePostRow(p, persistedInteractions = {}) {
     isPR: p.is_pr,
     // Merge persisted kudos (covers both own-post RLS-blocked likes and other-post likes still in flight)
     kudos: persisted ? Array.from(new Set([...dbKudos, ...(persisted.kudos||[])])) : dbKudos,
+    kudosAt,
     comments: persisted ? [...dbComments, ...(persisted.comments||[])] : dbComments,
     createdAt: new Date(p.created_at).getTime(),
   };
+}
+
+// user_id -> ms of when they liked it, from the embedded kudos(user_id,created_at) rows.
+function kudosTimes(rows) {
+  const out = {};
+  for (const k of rows || []) {
+    const t = k?.created_at ? new Date(k.created_at).getTime() : NaN;
+    if (k?.user_id && Number.isFinite(t)) out[k.user_id] = t;
+  }
+  return out;
 }
 
 export function shareOrigin() {
@@ -6069,7 +6083,7 @@ export function buildActivityEvents(store, currentUserId) {
   posts.filter(p => p.userId === currentUserId).forEach(post => {
     (post.kudos || []).filter(uid => uid !== currentUserId).forEach(uid => {
       const u = findUser(uid);
-      if (u) events.push({ type:"kudos", user:u, post, ts: post.createdAt });
+      if (u) events.push({ type:"kudos", user:u, post, ts: post.kudosAt?.[uid] || post.createdAt });
     });
     (post.comments || []).forEach((c, idx) => {
       if (c.userId === currentUserId) return;
@@ -16888,7 +16902,7 @@ function ProfileScreen({ userId, store, setStore, onOpenCoach, currentUserId, on
       if (!tok) { if (alive) setPostsSettled(true); return; }
       try {
         const rows = await sb.query(
-          `posts?user_id=eq.${userId}&select=*,kudos(user_id),comments(id,user_id,text,likes,created_at)&order=created_at.desc&limit=50`,
+          `posts?user_id=eq.${userId}&select=*,kudos(user_id,created_at),comments(id,user_id,text,likes,created_at)&order=created_at.desc&limit=50`,
           {}, tok
         );
         if (!alive || !Array.isArray(rows)) return;
@@ -16898,6 +16912,7 @@ function ProfileScreen({ userId, store, setStore, onOpenCoach, currentUserId, on
           run: p.run, yoga: p.yoga, achievement: p.achievement,
           unit: p.unit || "lbs", isPR: p.is_pr,
           kudos: (p.kudos || []).map(k => k.user_id),
+          kudosAt: kudosTimes(p.kudos),
           comments: (p.comments || []).map(c => ({ id: c.id, userId: c.user_id, text: c.text, likes: c.likes || [], createdAt: new Date(c.created_at).getTime() })),
           createdAt: new Date(p.created_at).getTime(),
         }));
@@ -19557,7 +19572,7 @@ function AppInner() {
     (async () => {
       const tok = tokenRef.current || loadSession()?.access_token;
       try {
-        const rows = await sb.query(`posts?id=eq.${id}&select=*,kudos(user_id),comments(id,user_id,text,likes,created_at)`, {}, tok);
+        const rows = await sb.query(`posts?id=eq.${id}&select=*,kudos(user_id,created_at),comments(id,user_id,text,likes,created_at)`, {}, tok);
         if (cancelled) return;
         const row = Array.isArray(rows) ? rows[0] : null;
         const np = row ? normalizePostRow(row, store.historyInteractions || {}) : null;
@@ -20222,7 +20237,8 @@ function AppInner() {
               if (p.id !== k.post_id) return p;
               const has = (p.kudos || []).includes(k.user_id);
               if (changeType === "INSERT") {
-                return has ? p : { ...p, kudos: [...(p.kudos || []), k.user_id] };
+                return has ? p : { ...p, kudos: [...(p.kudos || []), k.user_id],
+                  kudosAt: { ...(p.kudosAt || {}), [k.user_id]: k.created_at ? new Date(k.created_at).getTime() : Date.now() } };
               } else { // DELETE
                 return has ? { ...p, kudos: (p.kudos || []).filter(id => id !== k.user_id) } : p;
               }
@@ -20818,7 +20834,7 @@ function AppInner() {
       // Fetching your own posts alongside the page makes Activity independent of feed pagination.
       // Only on the FIRST page: later pages append, and re-fetching your own posts each time would
       // just churn the same rows.
-      const SEL = "select=*,kudos(user_id),comments(id,user_id,text,likes,created_at)";
+      const SEL = "select=*,kudos(user_id,created_at),comments(id,user_id,text,likes,created_at)";
       // ★ PAGE ONLY THE PEOPLE THE FEED SHOWS. The page used to be the newest N posts across
       // EVERYONE RLS lets you read — and since Explore, that includes every public stranger —
       // while `feedPosts` then keeps only you + people you follow. So a page could come back
