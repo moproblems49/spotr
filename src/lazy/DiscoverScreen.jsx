@@ -183,13 +183,22 @@ export default function DiscoverScreen({ store, setStore, currentUserId, onUserC
                           in App.jsx, but this file lives under src/lazy/ and sim_accentbutton only
                           scans src/App.jsx, so it never saw this one. Matches Profile's own Follow
                           button, which already uses this pair. */}
-                      <button onClick={() => onFollow && onFollow(u.id)} style={{
-                        padding:"7px 16px", borderRadius:20, fontSize:12, fontWeight:700, flexShrink:0,
-                        background: amFollowing ? "transparent" : C.primary,
-                        color: amFollowing ? C.text : C.onPrimary,
-                        border: `1.5px solid ${amFollowing ? C.border : C.primary}`,
-                        cursor:"pointer", fontFamily:F
-                      }}>{amFollowing ? "Following" : "Follow"}</button>
+                      {(() => {
+                        // A private account turns Follow into a REQUEST (store.pendingFollows). The
+                        // profile already said "Requested"; these buttons stayed on "Follow", so a
+                        // request looked like a tap that did nothing (Muse, Dec 3).
+                        const req = !amFollowing && (store.pendingFollows || []).includes(u.id);
+                        const quiet = amFollowing || req;
+                        return (
+                          <button data-follow-btn={u.id} onClick={() => { if (!req && onFollow) onFollow(u.id); }} style={{
+                            padding:"7px 16px", borderRadius:20, fontSize:12, fontWeight:700, flexShrink:0,
+                            background: quiet ? "transparent" : C.primary,
+                            color: quiet ? C.text : C.onPrimary,
+                            border: `1.5px solid ${quiet ? C.border : C.primary}`,
+                            cursor: req ? "default" : "pointer", fontFamily:F
+                          }}>{amFollowing ? "Following" : req ? "Requested" : "Follow"}</button>
+                        );
+                      })()}
                     </FlatRow>
                   );
                 })}
@@ -247,7 +256,7 @@ export default function DiscoverScreen({ store, setStore, currentUserId, onUserC
                 <div style={{ fontSize:14, fontWeight:700, letterSpacing:-0.3 }}>Friends Activity</div>
                 {/* A static "Weekly stats" caption under every account, forever, is the generic
                     UI-kit-card tell — show the real number once there's one to show. */}
-                <div style={{ fontSize:11, opacity:0.65, marginTop:3 }}>{following.length > 0 ? `${following.length} following` : "Weekly stats"}</div>
+                <div style={{ fontSize:11, opacity:0.65, marginTop:3 }}>{following.length > 0 ? `${following.length} following` : "Last 7 days"}</div>
               </div>
               <ThemeMark C={C} slot="friends" size={62} top={10} right={12} opacity={0.34} plant plantSize={140}/>
             </button>
@@ -507,6 +516,8 @@ export default function DiscoverScreen({ store, setStore, currentUserId, onUserC
               <div>
                 {suggested.map((u, idx) => {
                   const isF = following.includes(u.id);
+                  const req = !isF && (store.pendingFollows || []).includes(u.id);
+                  const quiet = isF || req;
                   return (
                     <FlatRow key={u.id} idx={idx} C={C} style={{ display:"flex", alignItems:"center", gap:12, padding:"12px 0" }}>
                       <Avatar user={u} size={46} C={C} onClick={() => onUserClick(u.id)}/>
@@ -516,12 +527,12 @@ export default function DiscoverScreen({ store, setStore, currentUserId, onUserC
                       </div>
                       {/* Same C.accent + hardcoded white bug as the search-results Follow button
                           above — see its comment. */}
-                      <button onClick={() => toggleFollow(u.id)} style={{
-                        padding:"7px 16px", background:isF?"transparent":C.primary,
-                        border:`1.5px solid ${isF?C.border:C.primary}`, borderRadius:20,
-                        fontSize:12, fontWeight:700, color:isF?C.text:C.onPrimary,
-                        cursor:"pointer", flexShrink:0, fontFamily:F
-                      }}>{isF?"Following":"Follow"}</button>
+                      <button data-follow-btn={u.id} onClick={() => { if (!req) toggleFollow(u.id); }} style={{
+                        padding:"7px 16px", background:quiet?"transparent":C.primary,
+                        border:`1.5px solid ${quiet?C.border:C.primary}`, borderRadius:20,
+                        fontSize:12, fontWeight:700, color:quiet?C.text:C.onPrimary,
+                        cursor:req?"default":"pointer", flexShrink:0, fontFamily:F
+                      }}>{isF?"Following":req?"Requested":"Follow"}</button>
                     </FlatRow>
                   );
                 })}

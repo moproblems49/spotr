@@ -3565,6 +3565,27 @@ Guard: `pw_reviewretry` (red-proofed: the old code shows exactly Muse's "next re
 counts it once (80×10 = 800), no "each" label. Do not re-raise it. **Also decided the same day: new
 accounts do NOT auto-follow Mo's account.**
 
+## ★ MUSE'S NINTH PASS (Dec 4 2026): FOUR FIXED, EIGHT NOT BUGS
+Checked against live rows and edge logs before touching code. Guard: `pw_muse9`.
+- **FIXED: Discover's two Follow buttons never read `store.pendingFollows`**, so a request to a
+  private account (toast "Request sent") left the button on "Follow". The profile already said
+  "Requested". They say Requested now and a tap does nothing. Not a duplicate risk: `follows` is
+  unique, a second POST 409s. (dak's request was real, POST 201 at 03:12 UTC, and dak declined it
+  at 04:28; that DELETE is why no row exists.)
+- **FIXED: Weekly Review volume rounded to whole k** above 10k (95,470 → "95k" beside Friends
+  Activity's "95.5k"); one decimal now. **The top-set tile now names the lift** (the stats already
+  stored it).
+- **FIXED, copy: the Volume map scale says "20+ sets / 0 sets"**, not "20+/wk". The Discover card's
+  zero-follows caption says "Last 7 days" (was "Weekly stats", only shown when following no one).
+- **NOT bugs:** (1) the first-load History volumes are the browser's cached copy from its last visit,
+  replaced by the server copy on load; they differ only when workouts were edited elsewhere.
+  (3) a workout sent to a group by Share → Send is a LINK card by design (privacy: a link, never a
+  copy). (9/10) seshd_demo's Quick Workout is dated 9/18 in the database and no Discover surface can
+  print "12/2" for it (timeAgo prints a date only past 7 days), so Friends Activity's 0 sessions is
+  right: none of the followed accounts logged in the last 7 days. (11) the following count lag did
+  not reproduce and ended correct. (12) a web reload opening on Home is the default tab, not lost
+  state. (4) group description on Feed and a confirm on the group share picker are product calls.
+
 ## ★ MUSE'S EIGHTH PASS (Dec 2 2026): TWO REAL, FIVE NOT
 - **REAL: the Weekly Review's numbers were right and its sentences were not.** The model only knew
   the PREVIOUS week from `priorCoaching` (the old review's text, written when one session existed),

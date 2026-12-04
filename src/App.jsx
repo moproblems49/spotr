@@ -1,4 +1,4 @@
-// v178091717109
+// v178091717110
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -3669,7 +3669,7 @@ function MuscleHeatmap({ store, setStore, currentUserId, token, unit = "lbs", C 
             <Fig view="back"/>
             <div style={{ width:MAP_SIDE_W, flexShrink:0, display:"flex", justifyContent:"flex-start" }}>
               {mode === "volume" ? (
-                <ScaleStrip C={C} topLabel="20+/wk" bottomLabel="0"
+                <ScaleStrip C={C} topLabel="20+ sets" bottomLabel="0 sets"
                   colors={[1, 0.75, 0.5, 0.25, 0.12].map(t => _readyColor(t, C))}/>
               ) : mode === "strength" ? (
                 (strength.ready ? <ScaleStrip C={C} topLabel="Stronger" bottomLabel="Weaker"
@@ -19125,12 +19125,15 @@ function AICoachSheet({ open, store, setStore, unit, C, onClose, reviewStatus, o
         )}
         {review && review.stats && (() => {
           const s = review.stats;
-          const volDisp = s.volume >= 1000 ? `${(s.volume/1000).toFixed(s.volume >= 10000 ? 0 : 1)}k` : String(s.volume);
+          // One decimal at every size, like fmtVol: whole-k rounding read 95,470 as "95k" beside
+          // Friends Activity's "95.5k" for the same week (Muse, Dec 2).
+          const volDisp = s.volume >= 1000 ? `${(s.volume/1000).toFixed(1)}k` : String(s.volume);
           const tiles = [
             { label: "SESSIONS", value: String(s.sessions || 0) },
             { label: "VOLUME", value: volDisp, unit: (unit || "lbs") },
             { label: "PRS", value: String(s.prs || 0) },
-            ...(s.topSet ? [{ label: "TOP SET", value: `${s.topSet.weight}×${s.topSet.reps}`, unit: (unit || "lbs") }] : []),
+            // Name the lift: "390×8 lbs" alone did not say which exercise it was (Muse, Dec 3).
+            ...(s.topSet ? [{ label: "TOP SET", value: `${s.topSet.weight}×${s.topSet.reps}`, unit: (unit || "lbs"), sub: s.topSet.lift || null }] : []),
           ];
           return (
             <div style={{ display:"grid", gridTemplateColumns:`repeat(${tiles.length}, 1fr)`, gap:8, marginBottom:14 }}>
@@ -19138,6 +19141,7 @@ function AICoachSheet({ open, store, setStore, unit, C, onClose, reviewStatus, o
                 <div key={t.label} style={{ background:C.surface, border:`1px solid ${C.border}`, borderRadius:12, padding:"11px 8px", textAlign:"center" }}>
                   <div style={{ fontSize:18, fontWeight:800, color:C.text, fontFamily:MONO, letterSpacing:-0.5, lineHeight:1 }}>{t.value}{t.unit ? <span style={{ fontSize:10, color:C.sub, fontWeight:600, marginLeft:1 }}>{t.unit}</span> : null}</div>
                   <div style={{ fontSize:10, fontWeight:700, color:C.sub, letterSpacing:0.6, marginTop:5 }}>{t.label}</div>
+                  {t.sub && <div data-topset-lift style={{ fontSize:10, color:C.sub, marginTop:3, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{t.sub}</div>}
                 </div>
               ))}
             </div>
