@@ -1,4 +1,4 @@
-// v178091717110
+// v178091717111
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -20934,7 +20934,11 @@ function AppInner() {
               // rate that landed after the post was created gets patched into its jsonb. Without
               // this, a client already holding the post discards the refreshed copy and renders the
               // HR-less card until something unrelated (a new post, a kudos) breaks the tie.
-              || (x.workout?.hrSummary?.avg || 0) !== (y.workout?.hrSummary?.avg || 0)) return false;
+              || (x.workout?.hrSummary?.avg || 0) !== (y.workout?.hrSummary?.avg || 0)
+              // WHEN each like happened. Activity dates a like by it, and a feed cached by a build
+              // that never fetched it has every like but no times — kudos count equal, so without
+              // this the stale copy won forever and every like read as the post's own date.
+              || JSON.stringify(x.kudosAt || {}) !== JSON.stringify(y.kudosAt || {})) return false;
           }
           return true;
         };
@@ -21236,6 +21240,7 @@ function AppInner() {
       // accounts (its keys embed server uuids) but it is still the previous person's data sitting
       // on the device, and it grows to MAX_DISMISSED_ACTIVITY entries.
       localStorage.removeItem("seshd_seen_activity_count");
+      localStorage.removeItem("seshd_activity_seen_at");
       localStorage.removeItem("seshd_dismissed_activity");
     } catch {}
     setSession(null);
@@ -22521,6 +22526,23 @@ function AppInner() {
     markActivitySeen();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dataLoading, feedLoadedOnce, currentActivityCount]);
+
+  // WHICH ROWS ARE NEW. Snapshotted when Activity OPENS, because opening it clears the badge in
+  // the same commit — read afterwards, nothing would ever be new. A row is new if it happened
+  // after the last time Activity was opened; the first time (no stored time yet) the badge count
+  // picks the newest N rows instead, which is the same number the badge just showed.
+  const [activityNewSince, setActivityNewSince] = useState(null);
+  const wasActivityOpen = useRef(false);
+  useEffect(() => {
+    if (showActivity && !wasActivityOpen.current) {
+      let since = null;
+      try { const v = parseInt(localStorage.getItem("seshd_activity_seen_at") || ""); if (Number.isFinite(v)) since = v; } catch {}
+      setActivityNewSince({ since, count: Math.max(0, currentActivityCount - seenActivityCount) });
+      try { localStorage.setItem("seshd_activity_seen_at", String(Date.now())); } catch {}
+    }
+    wasActivityOpen.current = showActivity;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showActivity]);
 
   // Clear the unread badge whenever the Activity overlay is open
   useEffect(() => {
@@ -24051,7 +24073,7 @@ function AppInner() {
         return (
           // Activity is reached from the top bar on any tab and is NOT in TABS_ORDER, so the
           // The swipe lives on the OVERLAY wrapper above; this is just the scroller.
-          <div style={{ overflowY:"auto", flex:1, paddingBottom:NAV_CLEARANCE }}>
+          <div style={{ flex:1, minHeight:0, display:"flex", flexDirection:"column" }}>
             {/* THE OVERLAY OWNS THE STATUS BAR NOW. As a pseudo-tab this header sat below the
                 app's own top bar, which was reserving the inset for it. An overlay is anchored at
                 top:0 over that bar, so it has to reserve the inset itself or the title and the
@@ -24074,6 +24096,9 @@ function AppInner() {
                 </svg>
               </button>
             </div>
+            {/* Pull down to refresh, like every other list in the app. The header stays put; only
+                the list moves, and PullToRefresh's own scroller pays the nav clearance. */}
+            <PullToRefresh onRefresh={handleRefresh} C={C}>
             {dataLoading && visible.length === 0 ? (
               // Skeleton — 4 rows shaped like activity entries
               <div style={{ padding:"6px 0" }}>
@@ -24103,11 +24128,14 @@ function AppInner() {
               const rowPostId = ev.post?.id || ev.myComment?.postId || ev.comment?.postId || null;
               const openRow = rowPostId ? () => setPostView({ id: String(rowPostId), post: null })
                 : ev.user ? () => presentProfile(ev.user.id) : null;
+              const ns = activityNewSince;
+              const isNew = !!ns && (ns.since != null ? (ev.ts || 0) > ns.since : events.indexOf(ev) < ns.count);
               return (
               <SwipeToDismissRow key={keyOfEvent(ev)} C={C} onDismiss={() => dismissActivity(keyOfEvent(ev))}>
-              <div className="seshd-content-fade" data-activity-row={ev.type}
+              <div className="seshd-content-fade" data-activity-row={ev.type} data-activity-new={isNew ? "1" : undefined}
                 onClick={openRow ? () => { haptic("tap"); openRow(); } : undefined}
-                style={{ animationDelay:`${Math.min(i * 0.03, 0.25)}s`, display:"flex", alignItems:"center", gap:12, padding:"12px 14px", borderBottom:`1px solid ${C.divider}`, cursor: openRow ? "pointer" : "default" }}>
+                style={{ animationDelay:`${Math.min(i * 0.03, 0.25)}s`, display:"flex", alignItems:"center", gap:12, padding:"12px 14px", borderBottom:`1px solid ${C.divider}`, cursor: openRow ? "pointer" : "default", background: isNew ? C.accentSoft : C.bg, position:"relative" }}>
+                {isNew && <span role="img" aria-label="New" style={{ position:"absolute", left:4, top:"50%", width:6, height:6, marginTop:-3, borderRadius:"50%", background:C.accentInk }}/>}
                 <Avatar user={ev.user} size={40} C={C} onClick={ev.user ? (e) => { e?.stopPropagation?.(); presentProfile(ev.user.id); } : undefined}/>
                 <div style={{ flex:1, minWidth:0 }}>
                   <div style={{ fontSize:13, color:C.text, display:"-webkit-box", WebkitLineClamp:2, WebkitBoxOrient:"vertical", overflow:"hidden", lineHeight:1.35 }}>
@@ -24153,6 +24181,7 @@ function AppInner() {
               </SwipeToDismissRow>
               );
             })}
+            </PullToRefresh>
           </div>
         );
             })()}
