@@ -90,7 +90,7 @@ await p.close();
 p = await page(false);
 await p.mouse.click(363, 869); await p.waitForTimeout(2000);
 const ledger = await p.evaluate(() => [...document.querySelectorAll("[data-set-kind]")].map(e => e.textContent.replace(/\s+/g, " ").trim()));
-check("the feed card prints the run as minutes and distance", ledger.includes("15min · 1.2 mi"), JSON.stringify(ledger));
+check("the feed card prints the run as minutes and distance", ledger.includes("15 min · 1.2 mi"), JSON.stringify(ledger));
 check("the feed card prints the holds as seconds", ledger.includes("60s") && ledger.includes("45s · +25"), JSON.stringify(ledger));
 check("[control] the bench set still prints as weight × reps", await p.evaluate(() => /135\s*×\s*8/.test(document.body.innerText)));
 const vol = await p.evaluate(() => { const l = [...document.querySelectorAll("div")].find(x => x.textContent === "VOL"); return l?.previousElementSibling?.textContent || null; });
