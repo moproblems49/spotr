@@ -1,4 +1,4 @@
-// v178091717112
+// v178091717113
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -18398,18 +18398,22 @@ function ProfileScreen({ userId, store, setStore, onOpenCoach, currentUserId, on
                               cursor:"pointer", fontFamily:F
                             }}>Remove</button>
                           )}
-                          <button onClick={() => onFollow && onFollow(u.id)} style={{
+                          {(() => { const requested = !amFollowing && (store.pendingFollows || []).includes(u.id); return (
+                          <button onClick={() => { if (!requested && onFollow) onFollow(u.id); }} data-follow-btn={u.id} style={{
                             padding:"7px 16px", borderRadius:8, fontSize:12, fontWeight:600,
                             // "Following" is the resting state, so it stays quiet — but quiet on a
                             // dark sheet still needs a surface of its own, or the button vanishes
                             // into the card. "Follow" is the action, so it takes the primary fill.
                             // C.primary, not C.accent — the pairing here was already C.onPrimary
                             // (not onAccent), a mismatched-token bug measuring 3.09:1 on light.
-                            background: amFollowing ? C.divider : C.primary,
-                            color: amFollowing ? C.text : C.onPrimary,
-                            border: `1px solid ${amFollowing ? C.border : C.primary}`,
-                            cursor:"pointer", fontFamily:F
-                          }}>{amFollowing ? "Following" : "Follow"}</button>
+                            // Same "Requested" state the Discover buttons got (201700a): a pending
+                            // request to a private account still read "Follow" here.
+                            background: (amFollowing || requested) ? C.divider : C.primary,
+                            color: (amFollowing || requested) ? C.text : C.onPrimary,
+                            border: `1px solid ${(amFollowing || requested) ? C.border : C.primary}`,
+                            cursor: requested ? "default" : "pointer", fontFamily:F
+                          }}>{amFollowing ? "Following" : requested ? "Requested" : "Follow"}</button>
+                          ); })()}
                         </div>
                       )}
                     </div>
@@ -19145,7 +19149,9 @@ function AICoachSheet({ open, store, setStore, unit, C, onClose, reviewStatus, o
           return (
             <div style={{ display:"grid", gridTemplateColumns:`repeat(${tiles.length}, 1fr)`, gap:8, marginBottom:14 }}>
               {tiles.map(t => (
-                <div key={t.label} style={{ background:C.surface, border:`1px solid ${C.border}`, borderRadius:12, padding:"11px 8px", textAlign:"center" }}>
+                // minWidth:0 — a grid item defaults to min-width:auto, so the nowrap lift name below
+                // widened its tile past the sheet instead of ellipsing (measured 449px in a 392 grid).
+                <div key={t.label} style={{ background:C.surface, border:`1px solid ${C.border}`, borderRadius:12, padding:"11px 8px", textAlign:"center", minWidth:0 }}>
                   <div style={{ fontSize:18, fontWeight:800, color:C.text, fontFamily:MONO, letterSpacing:-0.5, lineHeight:1 }}>{t.value}{t.unit ? <span style={{ fontSize:10, color:C.sub, fontWeight:600, marginLeft:1 }}>{t.unit}</span> : null}</div>
                   <div style={{ fontSize:10, fontWeight:700, color:C.sub, letterSpacing:0.6, marginTop:5 }}>{t.label}</div>
                   {t.sub && <div data-topset-lift style={{ fontSize:10, color:C.sub, marginTop:3, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{t.sub}</div>}
@@ -23427,10 +23433,10 @@ function AppInner() {
             )}
           </button>
           <button
-            onClick={() => {
-              markActivitySeen();
-              setShowActivity(true);
-            }}
+            // No markActivitySeen() here: the effect on showActivity does it, AFTER the new-row
+            // snapshot is taken. Marking in this handler committed with the open, so the snapshot
+            // read an unread count of 0 and the first-open fallback never marked anything (audit).
+            onClick={() => setShowActivity(true)}
             aria-label="Activity"
             className="seshd-hit-y" style={TOPBAR_ICON_BTN}
           >
@@ -24163,7 +24169,9 @@ function AppInner() {
                       : ev.type === "friend_post" ? (ev.verb || "shared a post")
                       : ""}
                   </div>
-                  <div style={{ fontSize:11, color:C.sub, marginTop:2 }}>{timeAgo(ev.ts)}</div>
+                  {/* C.sub on the accentSoft tint is ~4.1:1 on the light themes (audit) — a new
+                      row's time takes C.text, which also reads as "this is the new part". */}
+                  <div style={{ fontSize:11, color: isNew ? C.text : C.sub, fontWeight: isNew ? 600 : 400, marginTop:2 }}>{timeAgo(ev.ts)}</div>
                 </div>
                 {/* A request is the only row that ASKS something, so its answer lives on it.
                     Both buttons go through handleFollowRequest, which writes to `follows` and

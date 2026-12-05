@@ -31,12 +31,12 @@ await page.addInitScript(({ me, posts, alex, seenAt }) => {
   localStorage.setItem("seshd_onboarded", "1"); localStorage.setItem("seshd_custom_merge_v1", "1");
   localStorage.setItem("seshd_activity_rebaselined_v4", "1");
   localStorage.setItem("seshd_seen_activity_count", "1");
-  if (!localStorage.getItem("seshd_activity_seen_at")) localStorage.setItem("seshd_activity_seen_at", String(seenAt));
-}, { me: ME, posts, alex: ALEX, seenAt: ago(3 * D) });
+  if (seenAt && !localStorage.getItem("seshd_activity_seen_at")) localStorage.setItem("seshd_activity_seen_at", String(seenAt));
+}, { me: ME, posts, alex: ALEX, seenAt: process.env.NO_SEEN_AT ? null : ago(3 * D) });
 await page.route("**/auth/v1/**", r => r.fulfill({ status: 200, contentType: "application/json",
   body: JSON.stringify({ access_token: "t", refresh_token: "r", user: { id: ME, email: "m@e.com" } }) }));
 let extraLike = false;
-await page.route("**/rest/v1/**", r => {
+const restHandler = r => {
   const u = r.request().url(); let body = "[]";
   if (/\/rest\/v1\/(profiles|public_profiles)\?/.test(u)) body = JSON.stringify([
     { id: ME, username: "momo", name: "Mo", unit: "lbs", is_public: true, seen_onboarding: true, theme: "dark" },
@@ -51,7 +51,8 @@ await page.route("**/rest/v1/**", r => {
     body = JSON.stringify(rows);
   }
   r.fulfill({ status: 200, contentType: "application/json", body });
-});
+};
+await page.route("**/rest/v1/**", restHandler);
 let fails = 0;
 const check = (l, c, d) => { if (c) console.log(`PASS ${l}`); else { fails++; console.log(`FAIL ${l}${d ? " — " + d : ""}`); } };
 const rows = () => page.evaluate(() => [...document.querySelectorAll("[data-activity-row]")].map(el => ({
@@ -88,6 +89,29 @@ await page.getByLabel("Back").first().click(); await page.waitForTimeout(600);
 await page.getByLabel("Activity").click(); await page.waitForTimeout(1200);
 const r3 = await rows();
 check("after reopening, nothing already seen is marked new", r3.length === 5 && r3.filter(r => r.isNew).length === 0, JSON.stringify(r3));
+// ── First open after the update (no saved "last opened" time): the badge count picks the new
+// rows. Audit: the heart marked Activity seen in its own click handler, so the snapshot read an
+// unread count of 0 and nothing was ever marked on this path.
+{
+  const p2 = await b.newPage({ viewport: { width: 428, height: 926 } });
+  await p2.addInitScript(({ me, posts, alex }) => {
+    localStorage.setItem("seshd_v1", JSON.stringify({ currentUserId: me, theme: "dark", unit: "lbs", programs: [], history: {},
+      workoutDates: {}, prEvents: [], bodyLog: [], prs: {}, posts: [], groups: [], users: [] }));
+    localStorage.setItem("seshd_session", JSON.stringify({ access_token: "t", refresh_token: "r", user: { id: me, email: "m@e.com" } }));
+    localStorage.setItem("seshd_onboarded", "1"); localStorage.setItem("seshd_custom_merge_v1", "1");
+    localStorage.setItem("seshd_activity_rebaselined_v4", "1");
+    if (!sessionStorage.getItem("seeded")) { sessionStorage.setItem("seeded", "1"); localStorage.setItem("seshd_seen_activity_count", "1"); localStorage.removeItem("seshd_activity_seen_at"); }
+  }, { me: ME, posts, alex: ALEX });
+  extraLike = false;
+  await p2.route("**/auth/v1/**", r => r.fulfill({ status: 200, contentType: "application/json",
+    body: JSON.stringify({ access_token: "t", refresh_token: "r", user: { id: ME, email: "m@e.com" } }) }));
+  await p2.route("**/rest/v1/**", restHandler);
+  await p2.goto("http://127.0.0.1:8199/", { waitUntil: "load", timeout: 20000 });
+  await p2.waitForTimeout(3000);
+  await p2.getByLabel("Activity").click(); await p2.waitForTimeout(1500);
+  const f = await p2.evaluate(() => [...document.querySelectorAll("[data-activity-row]")].map(el => el.getAttribute("data-activity-new") === "1"));
+  check("[first open] badge of 3 → the newest three rows are marked new", f.length === 4 && f.filter(Boolean).length === 3 && f[0] && f[1] && f[2] && !f[3], JSON.stringify(f));
+}
 await b.close();
 console.log(fails ? `FAIL ${fails}` : "ALL PASS");
 process.exit(fails ? 1 : 0);

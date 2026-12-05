@@ -229,7 +229,7 @@ export default function GroupDetail({ g, members, notMembers, currentUserId, sto
             {g.description?.trim() && (
               <div data-group-about style={{ margin:"12px 14px 4px", padding:"12px 14px", background:C.surface, border:`1px solid ${C.border}`, borderRadius:RADIUS.md }}>
                 <div style={{ fontSize:10, fontWeight:700, letterSpacing:1, color:C.sub, marginBottom:5 }}>ABOUT THIS GROUP</div>
-                <div style={{ fontSize:13, color:C.text, lineHeight:1.5, whiteSpace:"pre-wrap" }}>{g.description}</div>
+                <div style={{ fontSize:13, color:C.text, lineHeight:1.5, whiteSpace:"pre-wrap", overflowWrap:"anywhere" }}>{g.description.trim()}</div>
               </div>
             )}
             {loading && <div style={{ padding:40 }}><Spinner C={C}/></div>}
