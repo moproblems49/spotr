@@ -1,4 +1,4 @@
-// v178091717111
+// v178091717112
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -7572,8 +7572,13 @@ export function ExercisePickerSheet({ open, onClose, onSelect, C, recentExercise
     onClose();
   }
 
-  const Row = ({ ex }) => (
-    <div onClick={() => select(ex)} className="seshd-hit" style={{
+  // ★ A PLAIN FUNCTION, NOT A COMPONENT. `const Row = ({ex}) => …` used as <Row/> is a NEW
+  // component type on every render, so each re-render unmounts and remounts every row. During a
+  // live workout the timer re-renders this sheet every second, and a tap whose press and release
+  // straddle a tick lands on two different nodes — the browser fires no click, and the tap is
+  // simply lost (Muse: "Rowing Machine and Russian Twist both needed a second tap").
+  const row = (ex, key) => (
+    <div key={key} data-expick-row={ex.name} onClick={() => select(ex)} className="seshd-hit" style={{
       display:"flex", alignItems:"center", gap:12, padding:"11px 16px", cursor:"pointer",
     }}>
       <MuscleIcon muscle={ex.muscle||""} size={32} name={ex.name} C={C}/>
@@ -7640,17 +7645,17 @@ export function ExercisePickerSheet({ open, onClose, onSelect, C, recentExercise
         {browsingAll && recent.length > 0 && (
           <>
             <SectionLabel C={C} style={{ margin:"14px 16px 2px" }}>Recent</SectionLabel>
-            {recent.map(name => <Row key={"r-"+name} ex={getExEntry(name) || { name, muscle: getMuscle(name) || "" }}/>)}
+            {recent.map(name => row(getExEntry(name) || { name, muscle: getMuscle(name) || "" }, "r-"+name))}
           </>
         )}
         {grouped
           ? grouped.map(([m, list]) => (
               <div key={m}>
                 <SectionLabel C={C} style={{ margin:"14px 16px 2px" }}>{m}</SectionLabel>
-                {list.map(ex => <Row key={ex.name} ex={ex}/>)}
+                {list.map(ex => row(ex, ex.name))}
               </div>
             ))
-          : results.map(ex => <Row key={ex.name} ex={ex}/>)
+          : results.map(ex => row(ex, ex.name))
         }
         {results.length === 0 && !showCreateOption && (
           <div style={{ padding:"32px 16px", fontSize:14, color:C.sub, textAlign:"center" }}>No exercises found</div>
@@ -9550,7 +9555,9 @@ export const PostCard = memo(function PostCard({ post, store, currentUserId, onK
                         return (
                           <span key={j} data-set-kind={kind} style={{ fontFamily:MONO, fontVariantNumeric:"tabular-nums", lineHeight:1.3 }}>
                             <span style={{ fontSize:13, fontWeight:700, color:C.text }}>{big}</span>
-                            <span style={{ fontSize:10, fontWeight:600, color:C.sub, marginLeft:2 }}>{bigUnit}</span>
+                            {/* A real space, not a 2px margin: the margin read "20min" wherever the
+                                text was copied or measured, while the text formatters say "20 min". */}
+                            <span style={{ fontSize:10, fontWeight:600, color:C.sub }}>{kind === "cardio" ? " " : ""}{bigUnit}</span>
                             {tail && <span style={{ fontSize:11, fontWeight:600, color:C.sub }}>{tail}</span>}
                           </span>
                         );
@@ -18935,8 +18942,8 @@ function weekKeyFor(d = new Date()) {
   const sun = new Date(d.getFullYear(), d.getMonth(), d.getDate() - d.getDay()); // most recent Sunday
   return dateKeyOf(sun);
 }
-function trainedInLastWeek(store) {
-  const cutoff = Date.now() - 7 * 864e5;
+function trainedInLastWeek(store, now = Date.now()) {
+  const cutoff = now - 7 * 864e5;   // the caller's clock, or a fixed-date test goes red a week later
   return Object.keys(store.history || {}).some(d => {
     const t = new Date(d + "T12:00:00").getTime();
     return !isNaN(t) && t >= cutoff && Object.keys(store.history[d] || {}).length > 0;
@@ -18979,7 +18986,7 @@ function nextReviewLabel(store, now = Date.now()) {
   }
   const days = Math.round((due.getTime() - today.getTime()) / 864e5);
   // The generator also skips a week with no training in it, so "today" would be a false promise.
-  if (days <= 0 && !current && !trainedInLastWeek(store)) return "after your next workout";
+  if (days <= 0 && !current && !trainedInLastWeek(store, now)) return "after your next workout";
   if (days <= 0) return "today";
   if (days === 1) return "tomorrow";
   if (days < 7) return due.toLocaleDateString(undefined, { weekday: "long" });

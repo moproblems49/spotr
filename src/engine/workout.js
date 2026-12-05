@@ -226,6 +226,10 @@ function sessionWins(session, store, sid, unit = "lbs") {
   const out = [];
   for (const ex of (session?.exercises || [])) {
     if (!ex.name) continue;
+    // A run's two numbers are MINUTES and DISTANCE, a plank's are load and SECONDS — neither is a
+    // weight x reps, so "heavier / more reps than last time" means nothing for them, and the line
+    // printed "Treadmill Run 20lbs x 1.5, +5lbs" (Muse). Lifts only, like every other PR path.
+    if (!isLiftExercise(ex.name)) continue;
     const now = topSet(ex.sets);
     if (!now || (!now.w && !now.r)) continue;
     // getLastExerciseSession walks history newest-first; this session may already be saved into

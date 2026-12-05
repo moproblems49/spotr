@@ -118,5 +118,22 @@ check("a lighter session across units is still not a win", lighterKg.length === 
 const same = sessionWins(sess([{ name: "Barbell Bench Press", sets: [set(235, 5)] }]), lbStore, null, "lbs");
 check("same-unit comparisons are unaffected", same[0]?.by === 10, JSON.stringify(same));
 
+// [cardio] A run's numbers are minutes and distance, a plank's are load and seconds — Muse saw
+// "Treadmill Run 20lbs x 1.5, +5lbs" on the finish screen. Neither belongs in a weight/reps race,
+// and the lift beside them must still be reported.
+const cStore = { history: hist("2026-07-20", "c1", [
+  { name: "Treadmill Run", sets: [set(15, 1.2)] },
+  { name: "Plank", sets: [set(0, 45)] },
+  { name: "Barbell Bench Press", sets: [set(195, 5)] },
+]) };
+const cw = sessionWins(sess([
+  { name: "Treadmill Run", sets: [set(20, 1.5)] },
+  { name: "Rowing Machine", sets: [set(10, 2)] },        // first time — still not a "first" lift
+  { name: "Plank", sets: [set(0, 60)] },
+  { name: "Barbell Bench Press", sets: [set(205, 5)] },
+]), cStore, null, "lbs");
+check("[cardio] runs, rowing and planks never appear as wins", !cw.some(w => /Treadmill|Rowing|Plank/.test(w.name)), JSON.stringify(cw));
+check("[cardio][control] the lift beside them still does", cw.length === 1 && cw[0].name === "Barbell Bench Press" && cw[0].by === 10, JSON.stringify(cw));
+
 console.log(`\n${fails === 0 ? "ALL PASS" : fails + " FAIL(S)"}`);
 process.exit(fails ? 1 : 0);

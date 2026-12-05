@@ -4,7 +4,7 @@ import { useState, useMemo, useRef, useEffect } from "react";
 import { devError, dateFromKey, workingDone } from "../engine/core.js";
 import { postWorkoutPayload, sessionVolume } from "../engine/workout.js";
 import { prsBySession } from "../engine/insights.js";
-import { F, MONO, Icon, Avatar, Spinner, Sheet, HrStat, toast, haptic, confirmAction, reportContent, SUPABASE_URL, SUPABASE_KEY, uploadGroupImage, signGroupImage, deleteGroupImage, timeAgo, fmtTime, hrInline, asUuidOrNull, SharedPostLink, NAV_CLEARANCE, safeMediaSrc, KB_SAFE_INSET } from "../App.jsx";
+import { F, MONO, Icon, Avatar, Spinner, Sheet, HrStat, toast, haptic, confirmAction, reportContent, SUPABASE_URL, SUPABASE_KEY, uploadGroupImage, signGroupImage, deleteGroupImage, timeAgo, fmtTime, hrInline, asUuidOrNull, SharedPostLink, NAV_CLEARANCE, safeMediaSrc, KB_SAFE_INSET, RADIUS } from "../App.jsx";
 
 export default function GroupDetail({ g, members, notMembers, currentUserId, store, setStore, C, token, onBack, onUpdateMembers, onLeave }) {
   const [tab, setTab] = useState("feed");
@@ -223,6 +223,15 @@ export default function GroupDetail({ g, members, notMembers, currentUserId, sto
           </div>
           {/* Feed */}
           <div style={{ overflowY:"auto", flex:1, paddingBottom:NAV_CLEARANCE }}>
+            {/* What the group is for, on the tab members actually land on. Same field the Members
+                tab shows (g.description), read-only; absent when there is none. It scrolls away
+                with the posts rather than pinning, so it costs nothing once you are reading. */}
+            {g.description?.trim() && (
+              <div data-group-about style={{ margin:"12px 14px 4px", padding:"12px 14px", background:C.surface, border:`1px solid ${C.border}`, borderRadius:RADIUS.md }}>
+                <div style={{ fontSize:10, fontWeight:700, letterSpacing:1, color:C.sub, marginBottom:5 }}>ABOUT THIS GROUP</div>
+                <div style={{ fontSize:13, color:C.text, lineHeight:1.5, whiteSpace:"pre-wrap" }}>{g.description}</div>
+              </div>
+            )}
             {loading && <div style={{ padding:40 }}><Spinner C={C}/></div>}
             {!loading && posts.length === 0 && (
               <div style={{ textAlign:"center", padding:"40px 20px", color:C.sub }}>
