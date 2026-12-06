@@ -1,4 +1,4 @@
-// v178091717115
+// v178091717117
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -3592,8 +3592,10 @@ function MuscleHeatmap({ store, setStore, currentUserId, token, unit = "lbs", C 
   // cut: "Still recovering: …" and "Lagging: …" restated the colour map in words, and
   // "Longest since trained: …" plus the recovery/sleep nudges under it were noise on a screen whose
   // whole job is the picture. `daysSinceMuscleTrained()` is still live — the coach summary uses it.
-  const Tab = ({ id, label }) => (
-    <button onClick={() => { setMode(id); haptic("tap"); }} className="seshd-hit-y" style={{
+  // A plain function, not <Tab/>: a component declared inside the render is a new type every
+  // render, so each re-render remounts the button and can drop a tap that straddles it (Dec 6).
+  const tab = (id, label) => (
+    <button key={id} onClick={() => { setMode(id); haptic("tap"); }} className="seshd-hit-y" style={{
       flex:1, padding:"7px 0", background: mode === id ? C.primary : "transparent",
       color: mode === id ? C.onPrimary : C.sub, border:"none", borderRadius:11,
       fontSize:12, fontWeight:700, cursor:"pointer", fontFamily:F
@@ -3630,9 +3632,9 @@ function MuscleHeatmap({ store, setStore, currentUserId, token, unit = "lbs", C 
       </div>
 
       <div style={{ display:"flex", margin:"0 16px 4px", background:C.divider, borderRadius:RADIUS.md, padding:2 }}>
-        <Tab id="readiness" label="Readiness"/>
-        <Tab id="volume" label="Volume"/>
-        <Tab id="strength" label="Strength"/>
+        {tab("readiness", "Readiness")}
+        {tab("volume", "Volume")}
+        {tab("strength", "Strength")}
       </div>
 
       {/* key={mode} remounts the body on tab switch so the whole panel (figures + captions)
@@ -5545,7 +5547,7 @@ export function normalizePostRow(p, persistedInteractions = {}) {
   const kudosAt = kudosTimes(p.kudos);
   const dbComments = (p.comments || []).map(c => ({
     id: c.id, userId: c.user_id, text: c.text,
-    likes: c.likes || [],
+    likes: c.likes || [], likesAt: likeTimesMs(c.likes_at),
     createdAt: new Date(c.created_at).getTime()
   }));
   return {
@@ -5575,6 +5577,15 @@ export function normalizePostRow(p, persistedInteractions = {}) {
 }
 
 // user_id -> ms of when they liked it, from the embedded kudos(user_id,created_at) rows.
+// comments.likes_at (user_id -> timestamptz, written only by toggle_comment_like) -> ms map.
+function likeTimesMs(obj) {
+  const out = {};
+  for (const [uid, at] of Object.entries(obj && typeof obj === "object" ? obj : {})) {
+    const t = new Date(at).getTime();
+    if (Number.isFinite(t)) out[uid] = t;
+  }
+  return out;
+}
 function kudosTimes(rows) {
   const out = {};
   for (const k of rows || []) {
@@ -6124,13 +6135,13 @@ export function buildActivityEvents(store, currentUserId) {
   });
 
   // ── likes on MY comments ─────────────────────────────────────────────────────────────────
-  // `comments.likes` is a bare user-id array with no timestamp of its own — the same shape as
-  // kudos — so the comment's own date is the only thing that can order these, and the key below
-  // must not include a timestamp for the same reason kudos keys must not.
+  // Dated by WHEN the like happened (comments.likes_at, Dec 6). Likes from before that column
+  // existed have no time and fall back to the comment's own date. The key below still must not
+  // include a timestamp, for the same reason kudos keys must not.
   (store.myComments || []).forEach(mc => {
     (mc.likes || []).filter(uid => uid !== currentUserId).forEach(uid => {
       const u = findUser(uid);
-      if (u) events.push({ type:"comment_like", user:u, myComment:mc, ts: mc.createdAt });
+      if (u) events.push({ type:"comment_like", user:u, myComment:mc, ts: mc.likesAt?.[uid] || mc.createdAt });
     });
   });
 
@@ -6178,6 +6189,24 @@ export function buildActivityEvents(store, currentUserId) {
 // correctly produces a new row. `follow` and `follow_request` share one key on purpose: they are
 // the same row in `follows`, so accepting a request you had already dismissed must not pop the
 // resulting "started following you" back onto the screen.
+// INSTAGRAM-STYLE GROUPING (Mo, Dec 6): "alex and 11 others liked your post" — one row per post,
+// and one per comment for comment likes, instead of a row per liker. DISPLAY ONLY: the badge still
+// counts every like (buildActivityEvents is unchanged), so a new like on an already-liked post
+// still raises it. Dismissal still works per LIKE — dismissing a row dismisses every like in it,
+// and a later like comes back as a row of its own, the way Instagram resurfaces a post. Input is
+// sorted newest-first, so each group's first member is its newest and gives the row its time.
+export function groupActivityEvents(events) {
+  const out = [], byKey = new Map();
+  for (const ev of events || []) {
+    const gk = ev.type === "kudos" && ev.post?.id ? `g:kudos:${ev.post.id}`
+      : ev.type === "comment_like" && ev.myComment?.id ? `g:clike:${ev.myComment.id}` : null;
+    if (gk && byKey.has(gk)) { byKey.get(gk).members.push(ev); continue; }
+    const row = { ...ev, groupKey: gk || keyOfActivityEvent(ev), members: [ev] };
+    if (gk) byKey.set(gk, row);
+    out.push(row);
+  }
+  return out;
+}
 export function keyOfActivityEvent(ev) {
   switch (ev.type) {
     case "kudos":        return `kudos:${ev.post?.id}:${ev.user?.id}`;
@@ -16914,7 +16943,7 @@ function ProfileScreen({ userId, store, setStore, onOpenCoach, currentUserId, on
       if (!tok) { if (alive) setPostsSettled(true); return; }
       try {
         const rows = await sb.query(
-          `posts?user_id=eq.${userId}&select=*,kudos(user_id,created_at),comments(id,user_id,text,likes,created_at)&order=created_at.desc&limit=50`,
+          `posts?user_id=eq.${userId}&select=*,kudos(user_id,created_at),comments(id,user_id,text,likes,likes_at,created_at)&order=created_at.desc&limit=50`,
           {}, tok
         );
         if (!alive || !Array.isArray(rows)) return;
@@ -16925,7 +16954,7 @@ function ProfileScreen({ userId, store, setStore, onOpenCoach, currentUserId, on
           unit: p.unit || "lbs", isPR: p.is_pr,
           kudos: (p.kudos || []).map(k => k.user_id),
           kudosAt: kudosTimes(p.kudos),
-          comments: (p.comments || []).map(c => ({ id: c.id, userId: c.user_id, text: c.text, likes: c.likes || [], createdAt: new Date(c.created_at).getTime() })),
+          comments: (p.comments || []).map(c => ({ id: c.id, userId: c.user_id, text: c.text, likes: c.likes || [], likesAt: likeTimesMs(c.likes_at), createdAt: new Date(c.created_at).getTime() })),
           createdAt: new Date(p.created_at).getTime(),
         }));
         // Merge: replace existing posts of THIS user with the fresh server copy (so edits/
@@ -19594,7 +19623,7 @@ function AppInner() {
     (async () => {
       const tok = tokenRef.current || loadSession()?.access_token;
       try {
-        const rows = await sb.query(`posts?id=eq.${id}&select=*,kudos(user_id,created_at),comments(id,user_id,text,likes,created_at)`, {}, tok);
+        const rows = await sb.query(`posts?id=eq.${id}&select=*,kudos(user_id,created_at),comments(id,user_id,text,likes,likes_at,created_at)`, {}, tok);
         if (cancelled) return;
         const row = Array.isArray(rows) ? rows[0] : null;
         const np = row ? normalizePostRow(row, store.historyInteractions || {}) : null;
@@ -20775,12 +20804,13 @@ function AppInner() {
           // My own comments, with the post's OWNER embedded so a reply can be told apart from a
           // comment on my own post (which the post-derived path already reports). Bounded — this
           // feeds a notification list, not an archive.
-          sb.query(`comments?user_id=eq.${currentUserId}&select=id,post_id,text,likes,created_at,posts!inner(id,user_id)&order=created_at.desc&limit=${MY_COMMENT_SCAN}`, {}, tok).catch(() => []),
+          sb.query(`comments?user_id=eq.${currentUserId}&select=id,post_id,text,likes,likes_at,created_at,posts!inner(id,user_id)&order=created_at.desc&limit=${MY_COMMENT_SCAN}`, {}, tok).catch(() => []),
         ]);
         coachRedemptions = (redeemed || []).map(r => ({ id: r.id, coachId: r.coach_id, redeemedAt: new Date(r.redeemed_at).getTime() }));
         myComments = (mine || []).map(c => ({
           id: c.id, postId: c.post_id, text: c.text || "",
           likes: Array.isArray(c.likes) ? c.likes : [],
+          likesAt: likeTimesMs(c.likes_at),
           createdAt: new Date(c.created_at).getTime(),
           postOwnerId: c.posts?.user_id || null,
         }));
@@ -20856,7 +20886,7 @@ function AppInner() {
       // Fetching your own posts alongside the page makes Activity independent of feed pagination.
       // Only on the FIRST page: later pages append, and re-fetching your own posts each time would
       // just churn the same rows.
-      const SEL = "select=*,kudos(user_id,created_at),comments(id,user_id,text,likes,created_at)";
+      const SEL = "select=*,kudos(user_id,created_at),comments(id,user_id,text,likes,likes_at,created_at)";
       // ★ PAGE ONLY THE PEOPLE THE FEED SHOWS. The page used to be the newest N posts across
       // EVERYONE RLS lets you read — and since Explore, that includes every public stranger —
       // while `feedPosts` then keeps only you + people you follow. So a page could come back
@@ -21693,10 +21723,21 @@ function AppInner() {
     if (!tok) return;
     commentLikeInFlightRef.current[likeKey] = true;
     try {
-      await sb.query(`comments?id=eq.${commentId}`, {
-        method: "PATCH",
-        body: JSON.stringify({ likes: newLikes })
-      }, tok);
+      // ★ THROUGH THE RPC, NOT A PATCH. The UPDATE policy lets only a comment's AUTHOR update it,
+      // so a PATCH from anyone else matched 0 rows, raised nothing, and the like vanished on the
+      // next refresh — no comment in the database had ever kept a like from someone else (Dec 6).
+      // toggle_comment_like flips the CALLER only and stamps when; its reply is the truth.
+      const res = await sb.rpc("toggle_comment_like", { p_comment: commentId }, tok);
+      if (res && Array.isArray(res.likes)) {
+        const likesAt = likeTimesMs(res.likes_at);
+        setStore(prev => ({
+          ...prev,
+          posts: prev.posts.map(p => p.id !== postId ? p : {
+            ...p,
+            comments: (p.comments||[]).map(c => c.id === commentId ? { ...c, likes: res.likes, likesAt } : c)
+          })
+        }));
+      }
     } catch (e) {
       devError("comment like failed:", e);
       toast("Couldn't save like", "error");
@@ -24088,6 +24129,8 @@ function AppInner() {
         const hiddenKeys = events.map(keyOfEvent).filter(k => dismissedActivity[k]);
         const hiddenCount = hiddenKeys.length;
         const visible = events.filter(ev => !dismissedActivity[keyOfEvent(ev)]);
+        const rows = groupActivityEvents(visible);
+        const dismissRow = (g) => g.members.forEach(m => dismissActivity(keyOfEvent(m)));
         return (
           // Activity is reached from the top bar on any tab and is NOT in TABS_ORDER, so the
           // The swipe lives on the OVERLAY wrapper above; this is just the scroller.
@@ -24136,7 +24179,7 @@ function AppInner() {
                 <div style={{ fontSize:17, fontWeight:700, color:C.text, marginBottom:6 }}>No activity yet</div>
                 <div style={{ fontSize:13, lineHeight:1.5 }}>Follows, likes, comments, replies and mentions all land here.</div>
               </div>
-            ) : visible.slice(0, ACTIVITY_RENDER_CAP).map((ev, i) => {
+            ) : rows.slice(0, ACTIVITY_RENDER_CAP).map((ev, i) => {
               // TAPPING A ROW OPENS WHAT IT IS ABOUT (Mo, Nov 27). A row about a post (kudos,
               // comment, mention, a like on my comment, a reply) opens that post over Activity, so
               // Back returns here. A row with no post (a follow, a coach code) opens the person.
@@ -24147,9 +24190,11 @@ function AppInner() {
               const openRow = rowPostId ? () => setPostView({ id: String(rowPostId), post: null })
                 : ev.user ? () => presentProfile(ev.user.id) : null;
               const ns = activityNewSince;
-              const isNew = !!ns && (ns.since != null ? (ev.ts || 0) > ns.since : events.indexOf(ev) < ns.count);
+              // A grouped row is new if ANY like in it is new.
+              const isNew = !!ns && ev.members.some(m => ns.since != null ? (m.ts || 0) > ns.since : events.indexOf(m) < ns.count);
+              const others = ev.members.length - 1;
               return (
-              <SwipeToDismissRow key={keyOfEvent(ev)} C={C} onDismiss={() => dismissActivity(keyOfEvent(ev))}>
+              <SwipeToDismissRow key={ev.groupKey} C={C} onDismiss={() => dismissRow(ev)}>
               <div className="seshd-content-fade" data-activity-row={ev.type} data-activity-new={isNew ? "1" : undefined}
                 onClick={openRow ? () => { haptic("tap"); openRow(); } : undefined}
                 style={{ animationDelay:`${Math.min(i * 0.03, 0.25)}s`, display:"flex", alignItems:"center", gap:12, padding:"12px 14px", borderBottom:`1px solid ${C.divider}`, cursor: openRow ? "pointer" : "default", background: isNew ? C.accentSoft : C.bg, position:"relative" }}>
@@ -24160,6 +24205,7 @@ function AppInner() {
                     {/* A coach redemption is the one row that may have no known actor — it is
                         reported anyway, so it needs a name to fall back on. */}
                     <span style={{ fontWeight:600 }}>{ev.user?.username || "Someone"} </span>
+                    {others > 0 && <span data-activity-others={others}>and <span style={{ fontWeight:600 }}>{others} other{others === 1 ? "" : "s"}</span> </span>}
                     {ev.type === "kudos" ? "liked your post"
                       : ev.type === "comment" ? `commented: "${ev.comment?.text}"`
                       : ev.type === "mention" ? `mentioned you: "${ev.comment?.text}"`
@@ -24195,7 +24241,7 @@ function AppInner() {
                 {/* Dismiss. Nothing is deleted server-side — the row is a computation over your
                     posts, and the kudos or comment itself still exists on the post. This only
                     says "stop showing me this one", and the header offers it back. */}
-                <button onClick={(e) => { e.stopPropagation(); dismissActivity(keyOfEvent(ev)); }} aria-label="Dismiss" className="seshd-hit"
+                <button onClick={(e) => { e.stopPropagation(); dismissRow(ev); }} aria-label="Dismiss" className="seshd-hit"
                   style={{ background:"none", border:"none", cursor:"pointer", color:C.muted, fontSize:15, lineHeight:1, padding:"6px 2px 6px 6px", flexShrink:0 }}>×</button>
               </div>
               </SwipeToDismissRow>

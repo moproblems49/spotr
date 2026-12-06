@@ -573,7 +573,7 @@ export default function DiscoverScreen({ store, setStore, currentUserId, onUserC
 const EXPLORE_LIMIT = 9;          // the strip on Discover: three rows of three
 const EXPLORE_PAGE = 30;          // rows fetched per page by the full feed
 // The feed renders real PostCards, so it needs the full comment rows (text, likes), not just ids.
-const EXPLORE_SELECT = "select=id,user_id,type,caption,image_url,workout,is_pr,unit,created_at,kudos(user_id,created_at),comments(id,user_id,text,likes,created_at)";
+const EXPLORE_SELECT = "select=id,user_id,type,caption,image_url,workout,is_pr,unit,created_at,kudos(user_id,created_at),comments(id,user_id,text,likes,likes_at,created_at)";
 // ONE definition of "may this post appear in Explore", shared by the strip and the full feed so the
 // two can never disagree about who belongs there.
 function useExploreSkip(currentUserId, following, store) {

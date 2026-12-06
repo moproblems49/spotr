@@ -314,10 +314,12 @@ export default function StrongImport({ C, store, setStore, token, currentUserId,
     confirmLabel: "Remove", destructive: true, onConfirm: removeImported,
   });
 
-  const Row = ({ raw, answer, how, onTap }) => {
+  // A plain function, not <Row/>: a component declared inside the render is a new type every
+  // render, so each re-render remounts every row and can drop a tap that straddles it (Dec 6).
+  const row = (key, { raw, answer, how, onTap }) => {
     const muscle = answer && answer !== SKIP ? getMuscle(answer) : null;
     return (
-      <div data-import-row={raw} style={{ display: "flex", alignItems: "center", gap: 4, borderTop: `1px solid ${C.divider}` }}>
+      <div key={key} data-import-row={raw} style={{ display: "flex", alignItems: "center", gap: 4, borderTop: `1px solid ${C.divider}` }}>
       <button onClick={onTap} style={{
         flex: 1, minWidth: 0, textAlign: "left", background: "none", border: "none",
         padding: "11px 2px", display: "flex", alignItems: "center", gap: 10, cursor: "pointer", fontFamily: F,
@@ -483,7 +485,7 @@ export default function StrongImport({ C, store, setStore, token, currentUserId,
                   <div style={{ fontSize: 12, color: C.sub, margin: "6px 0 4px", lineHeight: 1.45 }}>
                     Seshd couldn't match these for certain. Pick the exercise, create your own, or skip it — a wrong guess would put those sets on the wrong muscle.
                   </div>
-                  {unanswered.map(r => <Row key={r} raw={r} answer={null} onTap={() => setPicking(r)}/>)}
+                  {unanswered.map(r => row(r, { raw: r, answer: null, onTap: () => setPicking(r) }))}
                 </div>
               )}
 
@@ -491,7 +493,7 @@ export default function StrongImport({ C, store, setStore, token, currentUserId,
                 <div>
                   <SectionLabel C={C}>Your choices</SectionLabel>
                   {rawNames.filter(r => chosen[r] !== undefined).map(r =>
-                    <Row key={r} raw={r} answer={chosen[r]} onTap={() => setPicking(r)}/>)}
+                    row(r, { raw: r, answer: chosen[r], onTap: () => setPicking(r) }))}
                 </div>
               )}
 
@@ -505,7 +507,7 @@ export default function StrongImport({ C, store, setStore, token, currentUserId,
                     <span style={{ color: C.sub, fontWeight: 600 }}>{showMatched ? "Hide" : "Review"}</span>
                   </button>
                   {showMatched && matchedAuto.map(r =>
-                    <Row key={r} raw={r} answer={auto[r].name} how={!auto[r].exact} onTap={() => setPicking(r)}/>)}
+                    row(r, { raw: r, answer: auto[r].name, how: !auto[r].exact, onTap: () => setPicking(r) }))}
                 </div>
               )}
             </>
