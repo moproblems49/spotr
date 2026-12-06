@@ -35,14 +35,16 @@ const check = (l, c, d) => { if (c) console.log(`PASS ${l}`); else { fails++; co
 await page.goto("http://127.0.0.1:8199/", { waitUntil: "load", timeout: 20000 });
 await page.waitForTimeout(2500);
 await page.getByLabel("Activity").click(); await page.waitForTimeout(1500);
-const rows = await page.evaluate(() => [...document.querySelectorAll("div")]
-  .filter(d => /liked your post/.test(d.innerText || "") && (d.innerText || "").length < 80).map(d => d.innerText.replace(/\s+/g, " ")));
-const sam = rows.find(r => /^sam liked/.test(r)), olga = rows.find(r => /^olga liked/.test(r));
-check("[control] both like rows rendered", !!sam && !!olga, JSON.stringify(rows.slice(0, 4)));
-check("[control] a like given on the posting day still reads 4d", olga && /\b4d\b/.test(olga), olga);
-check("a like given 5 minutes ago reads 5m, not the post's 4d", sam && /\b5m\b/.test(sam) && !/\b4d\b/.test(sam), sam);
-const order = await page.evaluate(() => { const s = document.body.innerText; return [s.indexOf("sam liked"), s.indexOf("olga liked"), s.indexOf("olga commented")]; });
-check("the fresh like sorts above a 2-day-old comment", order[0] >= 0 && order[2] >= 0 && order[0] < order[2], JSON.stringify(order));
+// Both likes are on ONE post, so since Dec 6 they are ONE grouped row ("sam and 1 other liked
+// your post"), named after the newest liker and dated by that like — not by the post.
+const rows = await page.evaluate(() => [...document.querySelectorAll("[data-activity-row]")]
+  .map(d => d.innerText.replace(/\s+/g, " ")).filter(t => /liked your post/.test(t)));
+check("[control] the two likes render as one grouped row", rows.length === 1, JSON.stringify(rows));
+const g = rows[0] || "";
+check("it names the newest liker (sam), with 1 other", /\bsam and 1 other liked your post/.test(g), g);
+check("it reads 5m (the fresh like), not the post's 4d", /\b5m\b/.test(g) && !/\b4d\b/.test(g), g);
+const order = await page.evaluate(() => { const s = document.body.innerText; return [s.indexOf("liked your post"), s.indexOf("olga commented")]; });
+check("the fresh like sorts above a 2-day-old comment", order[0] >= 0 && order[1] >= 0 && order[0] < order[1], JSON.stringify(order));
 await b.close();
 console.log(fails ? `FAIL ${fails}` : "ALL PASS");
 process.exit(fails ? 1 : 0);
