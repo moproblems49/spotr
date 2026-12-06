@@ -1,4 +1,4 @@
-// v178091717114
+// v178091717115
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -12347,7 +12347,12 @@ function WorkoutTracker({ store, setStore, onShareWorkout, onSaveWorkout, onSave
           setRest(null);
         } else {
           const restSecs = restSecondsFor(currentExercise, currentSet, store);
-          setRest({ secs: restSecs, total: restSecs, running: true, startedAt: Date.now(), exerciseIdx: ei });
+          // THE WORKOUT'S LAST SET OPENS THE TIMER MINIMIZED (Mo, Dec 6). The full-screen timer
+          // covered Finish at the exact moment Finish is the next thing to tap, and a new user does
+          // not know to minimize it. "Last" = no other set in a named exercise is still unticked.
+          const othersLeft = (p.exercises || []).some((ex, xi) => ex?.name &&
+            (ex.sets || []).some((st, sj) => !(xi === ei && sj === si) && !st.done));
+          setRest({ secs: restSecs, total: restSecs, running: true, startedAt: Date.now(), exerciseIdx: ei, minimized: !othersLeft });
           try { LA?.start?.({ totalSeconds: restSecs, exerciseName: currentExercise?.name || "Rest", setsDone: ei + 1, setsTotal: session?.exercises?.length || 1 }); } catch (e) {}
         }
       } else {
