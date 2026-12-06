@@ -17,6 +17,9 @@ export default function DiscoverScreen({ store, setStore, currentUserId, onUserC
   const [refreshTick, setRefreshTick] = useState(0);
   const [q, setQ] = useState("");
   const [searchFocused, setSearchFocused] = useState(false);
+  // Suggested people starts short and grows on "See more" (Mo, Dec 6) instead of listing everyone.
+  const SUGGEST_STEP = 10, SUGGEST_FIRST = 5;
+  const [suggestShown, setSuggestShown] = useState(SUGGEST_FIRST);
   const [subTab, _setSubTab] = useState(() => getDiscoverSubTab());
   const setSubTab = useCallback((v) => {
     const next = typeof v === "function" ? v(getDiscoverSubTab()) : v;
@@ -514,7 +517,7 @@ export default function DiscoverScreen({ store, setStore, currentUserId, onUserC
             return (<>
               <SectionLabel C={C}>Suggested people</SectionLabel>
               <div>
-                {suggested.map((u, idx) => {
+                {suggested.slice(0, suggestShown).map((u, idx) => {
                   const isF = following.includes(u.id);
                   const req = !isF && (store.pendingFollows || []).includes(u.id);
                   const quiet = isF || req;
@@ -537,6 +540,13 @@ export default function DiscoverScreen({ store, setStore, currentUserId, onUserC
                   );
                 })}
               </div>
+              {suggested.length > suggestShown && (
+                <button data-suggest-more onClick={() => { setSuggestShown(n => n + SUGGEST_STEP); haptic("tap"); }} style={{
+                  display:"block", width:"100%", marginTop:6, padding:"11px 0", background:"none",
+                  border:`1px solid ${C.border}`, borderRadius:12, fontSize:13, fontWeight:700,
+                  color:C.text, cursor:"pointer", fontFamily:F,
+                }}>See more ({suggested.length - suggestShown})</button>
+              )}
             </>);
           })()}
         </div>
