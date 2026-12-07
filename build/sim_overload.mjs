@@ -156,5 +156,16 @@ check("trend reads newest-first", (() => { const t = getExerciseTrend(working, "
   return t.length === 3 && t[0].r === 7 && t[2].r === 5; })());
 check("trend carries RPE when logged", getExerciseTrend(grind, "Back Squat", "lbs", 0, 4)[0]?.rpe === 10);
 
+// ── 8. Below the range: ONE rep at a time (Mo, Dec 7) ─────────────────────────────────────────
+// His real Pullover Machine: 230×10 on a 12–15 day was told "230×12". One more clean rep is the
+// next step; the range bottom is the goal, not this session's target.
+const below = mkStore("Pullover Machine", [{ daysAgo: 4, sets: sets(230, 10) }]);
+const sBelow = suggestNextSet(below, "Pullover Machine", "12–15", "lbs", 0);
+check("[below range] 230×10 on 12–15 → 230×11, not 12", sBelow?.type === "reps" && sBelow.weight === 230 && sBelow.reps === 11, `${sBelow?.type} ${sBelow?.weight}x${sBelow?.reps} "${sBelow?.reason}"`);
+check("[below range] it still names the goal", /Build toward 12/.test(sBelow?.reason || ""), sBelow?.reason);
+const inside = mkStore("Pullover Machine", [{ daysAgo: 4, sets: sets(230, 13) }]);
+const sIn = suggestNextSet(inside, "Pullover Machine", "12–15", "lbs", 0);
+check("[in range][control] 230×13 → 230×14", sIn?.reps === 14 && sIn?.weight === 230, `${sIn?.weight}x${sIn?.reps}`);
+
 console.log(`\n${fails===0?"ALL PASS":fails+" FAIL(S)"}`);
 process.exit(fails?1:0);

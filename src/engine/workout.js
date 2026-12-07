@@ -670,9 +670,9 @@ function suggestNextSet(store, exName, repsTarget, unit, setIndex = 0) {
       // cap then wins the min() and the app advises "Build toward 8 — aim for 2". Same family as
       // the sim_deload0 fix, which guarded detectDeloadNeeded and left this path alone: when
       // there's no real rep count, start at the bottom of the range instead of two above nothing.
-      const target = lastReps > 0
-        ? Math.min(range.high, Math.max(range.low, lastReps + 1), lastReps + 2)
-        : range.low;
+      // ONE rep at a time (Mo, Dec 7): it used to jump straight to the bottom of the range, up to
+      // +2 — 230×10 on a 12–15 day read "230×12" — and one more clean rep is the honest next step.
+      const target = lastReps > 0 ? Math.min(range.high, lastReps + 1) : range.low;
       return {
         type: "reps",
         weight: lastWeight,
