@@ -35,8 +35,8 @@ window.Capacitor = {
   Plugins: {
     Health: {
       readSamples: async (opts) => {
-        readCalls++;
         if (opts.dataType !== "heartRate") return { samples: [] };
+        readCalls++;   // HEART-RATE reads only — a successful read also reads calories (Dec 7)
         if (readCalls === 1) return { samples: [] };  // watch hasn't synced yet
         return { samples: [120, 135, 128, 140, 131].map(v => ({ value: String(v) })) };
       },
@@ -117,8 +117,8 @@ check("6b. and never touches the store", storeUpdates2 === 0, `storeUpdates2=${s
 const { backfillMissingHr } = await import(join(BUILD, "app.mjs"));
 readCalls = 0;
 window.Capacitor.Plugins.Health.readSamples = async (opts) => {
-  readCalls++;
   if (opts.dataType !== "heartRate") return { samples: [] };
+  readCalls++;
   return { samples: [150, 160, 155, 165].map(v => ({ value: String(v) })) }; // watch has synced by now
 };
 const now = Date.now();
@@ -162,8 +162,8 @@ check("10. exactly one HealthKit read happened (only the one eligible session)",
 // dominant bug class in this app, so the fix writes to both post tables, keyed on client_id.
 readCalls = 0;
 window.Capacitor.Plugins.Health.readSamples = async (opts) => {
-  readCalls++;
   if (opts.dataType !== "heartRate") return { samples: [] };
+  readCalls++;
   return { samples: [130, 140, 135, 150].map(v => ({ value: String(v) })) };
 };
 const shareSid = "sess-shared";

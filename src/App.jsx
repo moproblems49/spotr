@@ -1,4 +1,4 @@
-// v178091717121
+// v178091717122
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -5622,7 +5622,7 @@ export function aiAuthHeaders() {
 }
 
 
-export { trainedForAWeek, nextReviewLabel, buildCoachContext, daysSinceMuscleTrained, computeBodyBatteryTimeline, computeBodyBattery, freshRecovery, muscleReadiness, markSettingsEdit, trainingLoadRatio, strengthScoreHistory, readRecoveryFrom, recoveryVerdict, postWorkoutPayload, epley1RM, calc1RM, getSetPRTypes, suggestNextSet, detectDeloadNeeded, dominantSource, sessionVolume, workingDone, progSetCount, stripProgramPlug, sessionWins, topSet, alreadyWroteHealth, markWroteHealth, plateColor, readWorkoutHeartRate, attachWorkoutHr, backfillMissingHr, recoveryTimeHours, sb }; // for the sim harness — pure functions
+export { trainedForAWeek, nextReviewLabel, buildCoachContext, daysSinceMuscleTrained, computeBodyBatteryTimeline, computeBodyBattery, freshRecovery, muscleReadiness, markSettingsEdit, trainingLoadRatio, strengthScoreHistory, readRecoveryFrom, recoveryVerdict, postWorkoutPayload, epley1RM, calc1RM, getSetPRTypes, suggestNextSet, detectDeloadNeeded, dominantSource, sessionVolume, workingDone, progSetCount, stripProgramPlug, sessionWins, topSet, alreadyWroteHealth, markWroteHealth, plateColor, readWorkoutHeartRate, writeWorkoutToHealth, attachWorkoutHr, backfillMissingHr, recoveryTimeHours, sb }; // for the sim harness — pure functions
 
 
 export { historySetsSummary, exerciseProgressed, getExerciseTrend, loadIncrement, parseRepRange } from "./engine/workout.js";
@@ -5935,6 +5935,10 @@ async function writeWorkoutToHealth(startMs, durationSecs, totalVolumeLbs, sid) 
     await requestHealthAuth(H);
     const startDate = new Date(startMs).toISOString();
     const endDate = new Date(startMs + durationSecs * 1000).toISOString();
+    // ★ NO ESTIMATE WHEN A WATCH IS WORN (Mo, Dec 7). The watch already counts the session's
+    // active calories toward the Move ring; adding Seshd's volume-based estimate on top counted the
+    // same workout twice. Phone-only users still get the estimate — it's their only Move credit.
+    if (await hasWatchHeartRate(H, startMs)) { markWroteHealth(sid); return; }
     const kcal = Math.round(totalVolumeLbs * 0.045);
     // @capgo/capacitor-health exposes no workout-save (writeWorkout/saveWorkout don't exist) —
     // only saveSample. Write the session's active energy so training still counts toward Apple
@@ -6289,6 +6293,28 @@ async function readBodyWeightLog() {
 
 // Per-workout heart rate summary from HealthKit — read the heart-rate samples between a workout's
 // start and end and return { avg, peak, min, minutes }. Null on web / no watch data for that window.
+// A sample Seshd wrote itself (our own calorie estimate) — never count it as a measurement.
+function isOwnHealthSample(s) {
+  return s?.sourceId === "com.seshd.app" || /seshd/i.test(s?.sourceName || "");
+}
+// Active calories the WATCH measured between start and end (Mo, Dec 7). The watch records these
+// all day whenever it's worn — starting a workout on the watch only samples more often — so this
+// works for someone who never does. Excludes Seshd's own writes, keeps one source (dominantSource,
+// the double-count rule), and counts a sample by its MIDPOINT so one straddling the edge isn't
+// counted for a workout it mostly wasn't part of.
+async function readWorkoutCalories(H, startMs, endMs) {
+  try {
+    const r = await H.readSamples({ dataType: "calories", startDate: new Date(startMs - 600000).toISOString(), endDate: new Date(endMs + 600000).toISOString(), limit: 5000 });
+    const inWin = ((r && r.samples) || []).filter(s => {
+      if (isOwnHealthSample(s)) return false;
+      const a = new Date(s.startDate).getTime(), b = new Date(s.endDate || s.startDate).getTime();
+      const mid = (a + b) / 2;
+      return Number.isFinite(mid) && mid >= startMs && mid <= endMs;
+    });
+    const kcal = Math.round(dominantSource(inWin).reduce((t, s) => t + (parseFloat(s.value) || 0), 0));
+    return kcal > 0 ? kcal : null;
+  } catch (e) { return null; }
+}
 async function readWorkoutHeartRate(startMs, endMs) {
   const H = nativeHealth();
   if (!H || !startMs || !endMs || endMs <= startMs) return null;
@@ -6298,8 +6324,19 @@ async function readWorkoutHeartRate(startMs, endMs) {
     const vals = ((r && r.samples) || []).map(s => parseFloat(s.value)).filter(v => !isNaN(v) && v > 30 && v < 240);
     if (vals.length < 3) return null;
     const avg = Math.round(vals.reduce((a, b) => a + b, 0) / vals.length);
-    return { avg, peak: Math.round(Math.max(...vals)), min: Math.round(Math.min(...vals)), samples: vals.length };
+    // Calories ride on the heart-rate summary: same window, same sync lag, same retry and backfill,
+    // and hr_summary is jsonb, so no schema change. Only when a watch was actually worn (HR found).
+    const kcal = await readWorkoutCalories(H, startMs, endMs);
+    return { avg, peak: Math.round(Math.max(...vals)), min: Math.round(Math.min(...vals)), samples: vals.length, ...(kcal ? { kcal } : {}) };
   } catch (e) { return null; }
+}
+// Does this phone have a WATCH writing heart rate? An iPhone alone does not record heart rate, so
+// any non-Seshd heart-rate sample in the day before is the signal. Used to avoid double counting.
+async function hasWatchHeartRate(H, beforeMs) {
+  try {
+    const r = await H.readSamples({ dataType: "heartRate", startDate: new Date(beforeMs - 864e5).toISOString(), endDate: new Date(beforeMs + 3600e3).toISOString(), limit: 50 });
+    return ((r && r.samples) || []).some(s => !isOwnHealthSample(s));
+  } catch (e) { return false; }
 }
 
 // Attach a session's heart-rate summary, with ONE RETRY. Apple Watch -> iPhone HealthKit sync is
@@ -9199,7 +9236,7 @@ export function HrStat({ hr, C, size = 14, align = "center" }) {
 // The same fact as an inline run-on, for the rows that read "12m · 5 sets · 3,850 lbs · …".
 export function hrInline(hr) {
   if (!hr?.avg) return "";
-  return ` · ♥ ${hr.avg} avg${hr.peak ? ` · ${hr.peak} peak` : ""}`;
+  return ` · ♥ ${hr.avg} avg${hr.peak ? ` · ${hr.peak} peak` : ""}${hr.kcal ? ` · ${hr.kcal} kcal` : ""}`;
 }
 
 export function PRTag({ C, size = 9 }) {
@@ -9545,6 +9582,13 @@ export const PostCard = memo(function PostCard({ post, store, currentUserId, onK
                   {/* Same field, same avg AND peak as History — only present once Apple Health has
                       synced it (a moment after finish, or on the next backfill pass), so an older
                       post's snapshot, taken before that sync, simply has nothing to show here. */}
+                  {/* Watch-measured active calories for the session, when there are any. */}
+                  {post.workout.hrSummary?.kcal > 0 && (
+                    <div data-kcal style={{ textAlign:"center" }}>
+                      <div style={{ fontSize:12, fontWeight:800, color:C.text, fontFamily:MONO, fontVariantNumeric:"tabular-nums" }}>{post.workout.hrSummary.kcal}</div>
+                      <div style={{ fontSize:10, color:C.sub, letterSpacing:0.8, marginTop:1 }}>KCAL</div>
+                    </div>
+                  )}
                   <HrStat hr={post.workout.hrSummary} C={C} size={14}/>
                 </div>
               </div>

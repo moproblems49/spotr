@@ -319,6 +319,12 @@ export default function GroupDetail({ g, members, notMembers, currentUserId, sto
                                   <div style={{ fontSize:10, color:C.sub, letterSpacing:1 }}>VOL</div>
                                 </div>
                               )}
+                              {post.workout.hrSummary?.kcal > 0 && (
+                                <div data-kcal style={{ textAlign:"right" }}>
+                                  <div style={{ fontSize:12, fontWeight:800, color:C.text, fontFamily:MONO }}>{post.workout.hrSummary.kcal}</div>
+                                  <div style={{ fontSize:10, color:C.sub, letterSpacing:1 }}>KCAL</div>
+                                </div>
+                              )}
                               <HrStat hr={post.workout.hrSummary} C={C} size={12} align="right"/>
                             </div>
                           </div>
