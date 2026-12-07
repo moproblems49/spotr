@@ -1,4 +1,4 @@
-// v178091717118
+// v178091717119
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -12850,8 +12850,25 @@ function WorkoutTracker({ store, setStore, onShareWorkout, onSaveWorkout, onSave
       const finishStreak = storeStreak(store, dk).count;
       // The volume in LBS, used for the Apple Health calorie write further down. It read
       // (volLbsForHealth is declared above writeHealthAndHr — see the TDZ note there.)
+      // ★ THE FIRST WORKOUT GETS ITS OWN FINISH (Mo, Dec 7). No other session in history (this one
+      // may already be in it on a re-finish, hence the sid check). Its lifts are not PRs — a first
+      // log is a baseline (Nov 26) — so the screen says that out loud: these are the numbers to beat.
+      const isFirstWorkout = !Object.values(store.history || {}).some(day => Object.keys(day || {}).some(id => id !== sid));
+      let firstWorkout = null;
+      if (isFirstWorkout) {
+        const starting = savedEx.filter(ex => isLiftExercise(ex.name))
+          .map(ex => ({ name: ex.name, top: topSet(ex.sets) }))
+          .filter(x => x.top && x.top.r > 0).slice(0, 4)
+          .map(x => ({ name: x.name, w: x.top.w, r: x.top.r }));
+        const prog = (store.programs || []).find(p => p.id === (session.programId || store.activeProgramId));
+        const days = (prog?.days || []).filter(d => (d.exercises || []).some(e => e.name));
+        const at = days.findIndex(d => (session.dayId && d.id === session.dayId) || d.name === session.dayName);
+        const next = days.length ? days[at >= 0 ? (at + 1) % days.length : 0] : null;
+        firstWorkout = { starting, nextDay: next && next.name !== session.dayName ? next.name : null };
+      }
       setWorkoutSummary({
         dayName: session.dayName,
+        firstWorkout,
         duration: fmtTime(recordedDuration),
         sets: totalSets,
         volume: fmtVol(Math.round(totalVol), unit),
@@ -13795,7 +13812,12 @@ function WorkoutTracker({ store, setStore, onShareWorkout, onSaveWorkout, onSave
         {showWorkoutSummary && workoutSummary && (
           <>
               <div style={{ overflowY:"auto", flex:1, padding:"24px 18px 0" }}>
-                {workoutSummary.hype && (
+                {workoutSummary.firstWorkout ? (
+                  <div data-first-finish className="seshd-content-fade" style={{ textAlign:"center", margin:"0 4px 18px" }}>
+                    <div style={{ fontSize:11, fontWeight:700, letterSpacing:1.3, color:C.accentInk, marginBottom:6 }}>WORKOUT 1 · DONE</div>
+                    <div style={{ fontSize:26, fontWeight:800, color:C.text, letterSpacing:-0.5, lineHeight:1.15, fontFamily:F }}>You're on the board.</div>
+                  </div>
+                ) : workoutSummary.hype && (
                   <div className="seshd-content-fade" style={{ textAlign:"center", margin:"0 4px 18px" }}>
                     <div style={{ fontSize:21, fontWeight:800, color:C.text, letterSpacing:-0.3, lineHeight:1.2, fontFamily:F }}>{workoutSummary.hype}</div>
                   </div>
@@ -14042,6 +14064,28 @@ function WorkoutTracker({ store, setStore, onShareWorkout, onSaveWorkout, onSave
                     );
                   })()}
                 </div>
+
+                {workoutSummary.firstWorkout && (workoutSummary.firstWorkout.starting.length > 0 || workoutSummary.firstWorkout.nextDay) && (
+                  <div data-starting-numbers style={{ marginBottom:16 }}>
+                    {workoutSummary.firstWorkout.starting.length > 0 && (
+                      <div style={{ background:C.surface, border:`1px solid ${C.border}`, borderRadius:14, padding:"13px 14px" }}>
+                        <div style={{ fontSize:11, fontWeight:700, letterSpacing:1.2, color:C.sub, marginBottom:8 }}>YOUR STARTING NUMBERS</div>
+                        {workoutSummary.firstWorkout.starting.map(x => (
+                          <div key={x.name} style={{ display:"flex", justifyContent:"space-between", gap:10, fontSize:13, color:C.text, padding:"3px 0" }}>
+                            <span style={{ minWidth:0, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{x.name}</span>
+                            <span style={{ fontFamily:MONO, color:C.text, flexShrink:0 }}>{x.w > 0 ? `${x.w} × ${x.r}` : `${x.r} reps`}</span>
+                          </div>
+                        ))}
+                        <div style={{ fontSize:12, color:C.sub, marginTop:6 }}>Beat any of these next time and it's your first PR.</div>
+                      </div>
+                    )}
+                    {workoutSummary.firstWorkout.nextDay && (
+                      <div style={{ fontSize:14, color:C.text, marginTop:12, lineHeight:1.45, textAlign:"center" }}>
+                        Next up: <b>{workoutSummary.firstWorkout.nextDay}</b>. It'll be waiting on the Workout tab.
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* SHARE AS IMAGE — the card above, drawn as a picture that ends with an App Store
                     footer + QR, so a workout posted to a story or a group chat can bring someone to
@@ -14506,6 +14550,38 @@ function WorkoutTracker({ store, setStore, onShareWorkout, onSaveWorkout, onSave
 
       {subTab === "workout" && (
         <div style={{ padding:"16px 14px" }}>
+          {/* ★ YOUR FIRST WORKOUT (Mo, Dec 7). A brand-new account landed on "Quick Start — Start an
+              empty workout" as the loudest thing on screen, above four identical day cards, with
+              nothing saying where to begin — and 4 of the first 5 signups never logged anything.
+              Until the first workout exists, the active program's first day leads, one tap to start.
+              Gone for good once any workout is in history. */}
+          {(() => {
+            if (Object.values(store.history || {}).some(day => Object.keys(day || {}).length)) return null;
+            const prog = (store.programs || []).find(p => p.id === store.activeProgramId) || (store.programs || [])[0];
+            const day = (prog?.days || []).find(d => (d.exercises || []).some(e => e.name));
+            if (!day) return null;
+            const exs = day.exercises.filter(e => e.name);
+            const sets = exs.reduce((a, e) => a + progSetCount(e), 0);
+            const mins = Math.max(15, Math.round(sets * 2.5 / 5) * 5);   // ~2.5 min per set incl. rest
+            return (
+              <div data-first-workout style={{ background:C.surface, border:`1px solid ${C.border}`, borderRadius:18, padding:"18px 18px 16px", marginBottom:12 }}>
+                <div style={{ fontSize:11, fontWeight:700, letterSpacing:1.2, color:C.accentInk, marginBottom:8 }}>YOUR FIRST WORKOUT</div>
+                <div style={{ fontSize:22, fontWeight:800, color:C.text, letterSpacing:-0.4 }}>{day.name}</div>
+                <div style={{ fontSize:13, color:C.sub, marginTop:3 }}>{exs.length} exercise{exs.length === 1 ? "" : "s"} · {sets} set{sets === 1 ? "" : "s"} · about {mins} min</div>
+                <div style={{ marginTop:12, display:"flex", flexDirection:"column", gap:6 }}>
+                  {exs.slice(0, 3).map((e, i) => (
+                    <div key={i} style={{ display:"flex", justifyContent:"space-between", gap:10, fontSize:13, color:C.text }}>
+                      <span style={{ minWidth:0, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{e.name}</span>
+                      <span style={{ color:C.sub, fontFamily:MONO, flexShrink:0 }}>{progSetsReps(e)}</span>
+                    </div>
+                  ))}
+                  {exs.length > 3 && <div style={{ fontSize:12, color:C.sub }}>+{exs.length - 3} more</div>}
+                </div>
+                <button data-first-workout-start onClick={() => { haptic("tap"); startWorkout(day, prog.id); }} className="seshd-pressable" style={{ marginTop:16, width:"100%", padding:"15px", borderRadius:14, border:"none", background:C.primary, color:C.onPrimary, fontSize:16, fontWeight:800, fontFamily:F, cursor:"pointer" }}>Start workout</button>
+                <div style={{ fontSize:12, color:C.sub, textAlign:"center", marginTop:10, lineHeight:1.45 }}>Start light: pick a weight you can lift for the reps shown, with good form.</div>
+              </div>
+            );
+          })()}
             {/* Quick Start */}
           {/* Primary action. This used to be a solid white slab, which on a dark screen read as a
               rendering glitch rather than emphasis. It now sits on the same surface as every other
