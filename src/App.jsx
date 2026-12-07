@@ -1,4 +1,4 @@
-// v178091717120
+// v178091717121
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -12856,10 +12856,18 @@ function WorkoutTracker({ store, setStore, onShareWorkout, onSaveWorkout, onSave
       const isFirstWorkout = !Object.values(store.history || {}).some(day => Object.keys(day || {}).some(id => id !== sid));
       let firstWorkout = null;
       if (isFirstWorkout) {
-        const starting = savedEx.filter(ex => isLiftExercise(ex.name))
-          .map(ex => ({ name: ex.name, top: topSet(ex.sets) }))
-          .filter(x => x.top && x.top.r > 0).slice(0, 4)
-          .map(x => ({ name: x.name, w: x.top.w, r: x.top.r }));
+        // Loaded lifts only (a bodyweight row can never become a weight PR, so "beat it for your
+        // first PR" would be false for it), ONE row per lift — the same exercise twice keeps its
+        // best set, or "beat the lighter one" would promise a PR that isn't (audit, Dec 7).
+        const best = new Map();
+        for (const ex of savedEx) {
+          if (!isLiftExercise(ex.name)) continue;
+          const t = topSet(ex.sets);
+          if (!t || !(t.w > 0) || !(t.r > 0)) continue;
+          const b = best.get(ex.name);
+          if (!b || t.w > b.w || (t.w === b.w && t.r > b.r)) best.set(ex.name, { name: ex.name, w: t.w, r: t.r });
+        }
+        const starting = [...best.values()].slice(0, 4);
         const prog = (store.programs || []).find(p => p.id === (session.programId || store.activeProgramId));
         const days = (prog?.days || []).filter(d => (d.exercises || []).some(e => e.name));
         const at = days.findIndex(d => (session.dayId && d.id === session.dayId) || d.name === session.dayName);
@@ -14073,7 +14081,7 @@ function WorkoutTracker({ store, setStore, onShareWorkout, onSaveWorkout, onSave
                         {workoutSummary.firstWorkout.starting.map(x => (
                           <div key={x.name} style={{ display:"flex", justifyContent:"space-between", gap:10, fontSize:13, color:C.text, padding:"3px 0" }}>
                             <span style={{ minWidth:0, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{x.name}</span>
-                            <span style={{ fontFamily:MONO, color:C.text, flexShrink:0 }}>{x.w > 0 ? `${x.w} × ${x.r}` : `${x.r} reps`}</span>
+                            <span style={{ fontFamily:MONO, color:C.text, flexShrink:0 }}>{x.w} {unit || "lbs"} × {x.r}</span>
                           </div>
                         ))}
                         <div style={{ fontSize:12, color:C.sub, marginTop:6 }}>Beat any of these next time and it's your first PR.</div>
@@ -14557,7 +14565,10 @@ function WorkoutTracker({ store, setStore, onShareWorkout, onSaveWorkout, onSave
               Gone for good once any workout is in history. */}
           {(() => {
             if (Object.values(store.history || {}).some(day => Object.keys(day || {}).length)) return null;
-            const prog = (store.programs || []).find(p => p.id === store.activeProgramId) || (store.programs || [])[0];
+            // The ACTIVE program only — the rest of this tab reads activeProgramId, and with none
+            // active it shows "Start your first program"; a card pointing at another program above
+            // that would contradict it (audit, Dec 7).
+            const prog = (store.programs || []).find(p => p.id === store.activeProgramId);
             const day = (prog?.days || []).find(d => (d.exercises || []).some(e => e.name));
             if (!day) return null;
             const exs = day.exercises.filter(e => e.name);
