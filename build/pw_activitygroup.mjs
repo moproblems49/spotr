@@ -14,6 +14,7 @@ const ago = ms => new Date(Date.now() - ms).toISOString();
 const D = 864e5, POST = "aaaaaaaa-0000-4000-8000-000000000001", POST2 = "aaaaaaaa-0000-4000-8000-000000000002";
 const OTHER_POST = "bbbbbbbb-0000-4000-8000-000000000001", MYC = "cccccccc-0000-4000-8000-000000000001", THEIRC = "cccccccc-0000-4000-8000-000000000002";
 const rpcCalls = [], patches = [];
+let hangRpc = false;
 await page.addInitScript(me => {
   localStorage.setItem("seshd_v1", JSON.stringify({ currentUserId: me, theme: "dark", unit: "lbs", programs: [], history: {}, workoutDates: {}, prEvents: [], bodyLog: [], prs: {}, posts: [], groups: [], users: [] }));
   localStorage.setItem("seshd_session", JSON.stringify({ access_token: "t", refresh_token: "r", user: { id: me, email: "m@e.com" } }));
@@ -25,7 +26,7 @@ await page.route("**/auth/v1/**", r => r.fulfill({ status: 200, contentType: "ap
 await page.route("**/rest/v1/**", r => {
   const u = r.request().url(), m = r.request().method();
   const J = x => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(x) });
-  if (/\/rpc\/toggle_comment_like/.test(u)) { rpcCalls.push(r.request().postData()); return J({ likes: [ME], likes_at: { [ME]: new Date().toISOString() } }); }
+  if (/\/rpc\/toggle_comment_like/.test(u)) { rpcCalls.push(r.request().postData()); if (hangRpc) return; return J({ likes: [ME], likes_at: { [ME]: new Date().toISOString() } }); }
   if (m === "PATCH" && /\/comments\?/.test(u)) { patches.push(u); return J([]); }
   if (m !== "GET") return J([{}]);
   if (/\/rest\/v1\/(profiles|public_profiles)\?/.test(u)) return J([
@@ -81,6 +82,20 @@ if (n) {
 check("[control] the post view shows a comment like button", n > 0, String(n));
 check("liking a comment calls toggle_comment_like", rpcCalls.length === 1 && rpcCalls[0].includes(THEIRC), JSON.stringify(rpcCalls));
 check("and never PATCHes the comment row", patches.length === 0, JSON.stringify(patches));
+// A like request that never answers must give up (20s), say so, and leave the button usable.
+// Before the fix sb.rpc had no timeout: the in-flight guard stayed set and every later tap on that
+// comment's like was silently ignored (audit, Dec 7).
+hangRpc = true;
+const clickLike = () => page.evaluate(() => { const b = [...document.querySelectorAll('button[aria-label="Like comment"]')].pop(); b?.click(); });
+const before = rpcCalls.length;
+await clickLike();
+await page.waitForTimeout(21500);
+const toasted = await page.getByText("Couldn't save like").count();
+check("[timeout] a hung like request gives up and says so", toasted > 0);
+hangRpc = false;
+await page.waitForTimeout(3500);
+await clickLike(); await page.waitForTimeout(800);
+check("[timeout] and the next tap sends a new request", rpcCalls.length === before + 2, `${before} -> ${rpcCalls.length}`);
 await b.close();
 console.log(fails ? `FAIL ${fails}` : "ALL PASS");
 process.exit(fails ? 1 : 0);

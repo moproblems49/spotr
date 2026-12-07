@@ -45,6 +45,31 @@ const fin = await page.evaluate(() => {
   return btn.contains(hit) ? "ok" : "covered by " + (hit?.outerHTML || "").slice(0, 60);
 });
 check("and Finish is tappable, not covered", fin === "ok", fin);
+// ── Skipped a set: ticking the FINAL set of the FINAL exercise still opens minimized, even with
+// an earlier set left unticked (templates often prescribe one more set than people do). ──
+{
+  const p2 = await b.newPage({ viewport: { width: 402, height: 874 } });
+  await p2.addInitScript(([me, sess]) => {
+    if (sessionStorage.getItem("s")) return; sessionStorage.setItem("s", "1");
+    localStorage.setItem("seshd_v1", JSON.stringify({ currentUserId: me, theme: "dark", unit: "lbs", programs: [], history: {}, workoutDates: {}, prEvents: [], bodyLog: [], posts: [], prs: {}, groups: [], users: [] }));
+    localStorage.setItem("seshd_session", JSON.stringify({ access_token: "t", user: { id: me } }));
+    localStorage.setItem("seshd_onboarded", "1"); localStorage.setItem("seshd_custom_merge_v1", "1");
+    localStorage.setItem("seshd_active_session", JSON.stringify(sess)); localStorage.setItem("seshd_wstart", String(Date.now() - 6e5));
+  }, [ME, SESSION]);
+  await p2.route("**/auth/v1/**", r => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ access_token: "t", user: { id: ME } }) }));
+  await p2.route("**/rest/v1/**", r => r.fulfill({ status: 200, contentType: "application/json",
+    body: /profiles\?/.test(r.request().url()) ? JSON.stringify([{ id: ME, username: "momo", theme: "dark", seen_onboarding: true }]) : "[]" }));
+  await p2.goto("http://127.0.0.1:8199/", { waitUntil: "domcontentloaded" });
+  await p2.waitForTimeout(2600);
+  // The LAST unticked box is Dumbbell Fly's only set; Bench set 2 stays unticked (skipped).
+  await p2.evaluate(() => { const bs = document.querySelectorAll('[role="checkbox"][aria-checked="false"]'); bs[bs.length - 1]?.click(); });
+  await p2.waitForTimeout(600);
+  const left = await p2.locator('[role="checkbox"][aria-checked="false"]').count();
+  const full = await p2.getByRole("button", { name: "Minimize" }).count(), mini = await p2.getByLabel("Expand rest timer").count();
+  check("[control] one skipped set is still unticked", left === 1, String(left));
+  check("[skipped set] the final set of the final exercise opens minimized", full === 0 && mini === 1, `full=${full} mini=${mini}`);
+  await p2.close();
+}
 await b.close();
 console.log(fails ? `FAIL ${fails}` : "ALL PASS");
 process.exit(fails ? 1 : 0);

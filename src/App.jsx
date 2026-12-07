@@ -1,4 +1,4 @@
-// v178091717117
+// v178091717118
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -242,11 +242,23 @@ const sb = (() => {
   }
 
   async function rpc(fn, params = {}, token = null) {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, {
-      method: "POST",
-      headers: authHeaders(token),
-      body: JSON.stringify(params),
+    // Same hard timeout as query(): CapacitorHttp ignores AbortSignal, so race a timer too. Without
+    // it a stalled call never settled, and the comment-like in-flight guard stayed set forever —
+    // the like button went dead with nothing saved and no error (audit, Dec 7).
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    let timeoutId;
+    const timeoutP = new Promise((_, rej) => {
+      timeoutId = setTimeout(() => { try { ctrl?.abort(); } catch {} rej(new Error("Request timed out")); }, 20000);
     });
+    let res;
+    try {
+      res = await Promise.race([fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, {
+        method: "POST",
+        headers: authHeaders(token),
+        body: JSON.stringify(params),
+        signal: ctrl?.signal,
+      }), timeoutP]);
+    } finally { clearTimeout(timeoutId); }
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.message || res.statusText);
@@ -5576,8 +5588,8 @@ export function normalizePostRow(p, persistedInteractions = {}) {
   };
 }
 
-// user_id -> ms of when they liked it, from the embedded kudos(user_id,created_at) rows.
-// comments.likes_at (user_id -> timestamptz, written only by toggle_comment_like) -> ms map.
+// comments.likes_at (user_id -> timestamptz; a DB trigger lets only toggle_comment_like write it,
+// and blanks it on INSERT) -> ms map.
 function likeTimesMs(obj) {
   const out = {};
   for (const [uid, at] of Object.entries(obj && typeof obj === "object" ? obj : {})) {
@@ -5586,6 +5598,7 @@ function likeTimesMs(obj) {
   }
   return out;
 }
+// user_id -> ms of when they liked it, from the embedded kudos(user_id,created_at) rows.
 function kudosTimes(rows) {
   const out = {};
   for (const k of rows || []) {
@@ -12380,8 +12393,14 @@ function WorkoutTracker({ store, setStore, onShareWorkout, onSaveWorkout, onSave
           // covered Finish at the exact moment Finish is the next thing to tap, and a new user does
           // not know to minimize it. "Last" = no other set in a named exercise is still unticked.
           const othersLeft = (p.exercises || []).some((ex, xi) => ex?.name &&
-            (ex.sets || []).some((st, sj) => !(xi === ei && sj === si) && !st.done));
-          setRest({ secs: restSecs, total: restSecs, running: true, startedAt: Date.now(), exerciseIdx: ei, minimized: !othersLeft });
+            (ex.sets || []).some((st, sj) => !(xi === ei && sj === si) && !st.done && st.type !== "warmup"));
+          // ALSO the final set of the final exercise, even with sets skipped earlier — templates often
+          // prescribe 4 sets where the lifter does 3, and an unticked leftover must not put the
+          // full-screen timer over Finish (audit). Warmups never count as "left to do".
+          const named = (p.exercises || []).map((ex, xi) => ex?.name ? xi : -1).filter(xi => xi >= 0);
+          const lastEx = named[named.length - 1];
+          const isFinalSet = ei === lastEx && si === (currentExercise.sets || []).length - 1;
+          setRest({ secs: restSecs, total: restSecs, running: true, startedAt: Date.now(), exerciseIdx: ei, minimized: !othersLeft || isFinalSet });
           try { LA?.start?.({ totalSeconds: restSecs, exerciseName: currentExercise?.name || "Rest", setsDone: ei + 1, setsTotal: session?.exercises?.length || 1 }); } catch (e) {}
         }
       } else {
