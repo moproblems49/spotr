@@ -103,7 +103,10 @@ for (const [dayName, expect, note] of [
   // message about rep chips, pointing at the wrong thing entirely. `$` after the range makes a chip
   // the only thing that can match, and is strictly TIGHTER than before — nothing that matched
   // previously stops matching.
-  const chips = await page.evaluate(() => [...document.querySelectorAll("span")]
+  // SCOPED TO THE PREVIEW OVERLAY. An overlay does not remove the DOM beneath it, and since Dec 7
+  // the Workout tab underneath carries a "Your first workout" card (this fixture has no history)
+  // whose rows use the same N×range chips — counted page-wide, they doubled this screen's total.
+  const chips = await page.evaluate(() => [...(document.querySelector("[data-fullscreen-overlay]") || document).querySelectorAll("span")]
     .map(e => (e.textContent||"").trim())
     .filter(t => /^\d+×[\d–—-]+$/.test(t)).slice(0, 8));
   const got = await readTile("total sets");
