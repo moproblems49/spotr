@@ -1,4 +1,4 @@
-// v178091717127
+// v178091717128
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -12480,10 +12480,14 @@ function WorkoutTracker({ store, setStore, onShareWorkout, onSaveWorkout, onSave
           // ALSO the final set of the final exercise, even with sets skipped earlier — templates often
           // prescribe 4 sets where the lifter does 3, and an unticked leftover must not put the
           // full-screen timer over Finish (audit). Warmups never count as "left to do".
-          const named = (p.exercises || []).map((ex, xi) => ex?.name ? xi : -1).filter(xi => xi >= 0);
-          const lastEx = named[named.length - 1];
-          const isFinalSet = ei === lastEx && si === (currentExercise.sets || []).length - 1;
-          setRest({ secs: restSecs, total: restSecs, running: true, startedAt: Date.now(), exerciseIdx: ei, minimized: !othersLeft || isFinalSet });
+          // AND THE LAST SET OF EVERY EXERCISE (Mo, Dec 9). Between exercises you are moving to new
+          // equipment and want to see what is next, not a full-screen countdown; within an exercise
+          // the full-screen timer stays. "Last" = the final row of this exercise, or no other
+          // working set in it left unticked (same skipped-leftover reasoning as above).
+          const exSets = currentExercise.sets || [];
+          const exerciseDone = si === exSets.length - 1
+            || !exSets.some((st, sj) => sj !== si && !st.done && st.type !== "warmup");
+          setRest({ secs: restSecs, total: restSecs, running: true, startedAt: Date.now(), exerciseIdx: ei, minimized: !othersLeft || exerciseDone });
           try { LA?.start?.({ totalSeconds: restSecs, exerciseName: currentExercise?.name || "Rest", setsDone: ei + 1, setsTotal: session?.exercises?.length || 1 }); } catch (e) {}
         }
       } else {
