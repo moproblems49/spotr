@@ -1,10 +1,13 @@
-// THE WORKOUT'S LAST SET OPENS THE REST TIMER MINIMIZED (Mo, Dec 6): the full-screen timer
-// covered Finish at the moment Finish is the next thing to tap. Earlier sets keep the full timer.
+// EVERY SET OPENS THE REST TIMER MINIMIZED (Mo, Dec 9; Dec 6 for the last set only). The
+// full-screen timer cost a Minimize tap on nearly every set and covered Finish on the last one.
+// The bar still counts down; tapping it opens the big timer. Every tick after the first is taken with the
+// FULL timer showing first, so a minimized result can only come from the new tick and not from a
+// bar left over from the previous set.
 import { chromium } from "playwright-core";
 const ME = "11111111-1111-4111-8111-111111111111";
 const S = (done) => ({ id: "s" + Math.random(), weight: "135", reps: "8", done, type: "normal" });
 const SESSION = { dayName: "Push", unit: "lbs", startedAt: Date.now() - 6e5, exercises: [
-  { id: "e1", name: "Barbell Bench Press", reps: "5-8", sets: [S(true), S(false)] },
+  { id: "e1", name: "Barbell Bench Press", reps: "5-8", sets: [S(true), S(false), S(false)] },
   { id: "e2", name: "Dumbbell Fly", reps: "10-12", sets: [S(false)] }] };
 const b = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium-1194/chrome-linux/chrome", args: ["--no-sandbox"] });
 const page = await b.newPage({ viewport: { width: 402, height: 874 } });
@@ -27,17 +30,20 @@ await page.waitForTimeout(2600);
 const unticked = () => page.locator('[role="checkbox"][aria-checked="false"]');
 const fullTimer = () => page.getByRole("button", { name: "Minimize" }).count();
 const miniBar = () => page.getByLabel("Expand rest timer").count();
-check("[control] two sets left to tick", (await unticked().count()) === 2, String(await unticked().count()));
-// A set that is NOT the last: the full-screen timer, as before.
-await unticked().first().click({ force: true }); await page.waitForTimeout(600);
-check("[control] a mid-workout set opens the full-screen timer", (await fullTimer()) === 1 && (await miniBar()) === 0);
-await page.evaluate(() => [...document.querySelectorAll("button")].find(x => x.textContent.trim() === "Minimize")?.click()); await page.waitForTimeout(400);
-check("[control] minimizing it leaves only the bar", (await fullTimer()) === 0 && (await miniBar()) === 1, `full=${await fullTimer()} mini=${await miniBar()}`);
-// Wait out the minimized bar's own state so the next open is a fresh setRest, not a leftover.
-// The last set: minimized, and Finish is tappable.
-await page.evaluate(() => document.querySelector('[role="checkbox"][aria-checked="false"]')?.click()); await page.waitForTimeout(600);
+const expand = async () => { await page.evaluate(() => document.querySelector('[aria-label="Expand rest timer"]')?.click()); await page.waitForTimeout(400); };
+const tickNext = async () => { await page.evaluate(() => document.querySelector('[role="checkbox"][aria-checked="false"]')?.click()); await page.waitForTimeout(600); };
+check("[control] three sets left to tick", (await unticked().count()) === 3, String(await unticked().count()));
+await tickNext();
+check("a set in the middle of an exercise opens the timer minimized", (await fullTimer()) === 0 && (await miniBar()) === 1, `full=${await fullTimer()} mini=${await miniBar()}`);
+await expand();
+check("tapping the bar opens the full timer", (await fullTimer()) === 1, `full=${await fullTimer()}`);
+await tickNext();
+check("the last set of an exercise opens it minimized", (await fullTimer()) === 0 && (await miniBar()) === 1, `full=${await fullTimer()} mini=${await miniBar()}`);
+await expand();
+check("[control] expanding brings the full timer back", (await fullTimer()) === 1, `full=${await fullTimer()}`);
+await tickNext();
 check("[control] every set is now ticked", (await unticked().count()) === 0, String(await unticked().count()));
-check("the workout's last set opens the timer minimized", (await fullTimer()) === 0 && (await miniBar()) === 1, `full=${await fullTimer()} mini=${await miniBar()}`);
+check("the workout's last set opens it minimized", (await fullTimer()) === 0 && (await miniBar()) === 1, `full=${await fullTimer()} mini=${await miniBar()}`);
 const fin = await page.evaluate(() => {
   const btn = [...document.querySelectorAll("button")].find(x => /^finish$/i.test((x.textContent || "").trim()));
   if (!btn) return "no finish";
@@ -61,12 +67,12 @@ check("and Finish is tappable, not covered", fin === "ok", fin);
     body: /profiles\?/.test(r.request().url()) ? JSON.stringify([{ id: ME, username: "momo", theme: "dark", seen_onboarding: true }]) : "[]" }));
   await p2.goto("http://127.0.0.1:8199/", { waitUntil: "domcontentloaded" });
   await p2.waitForTimeout(2600);
-  // The LAST unticked box is Dumbbell Fly's only set; Bench set 2 stays unticked (skipped).
+  // The LAST unticked box is Dumbbell Fly's only set; Bench sets 2 and 3 stay unticked (skipped).
   await p2.evaluate(() => { const bs = document.querySelectorAll('[role="checkbox"][aria-checked="false"]'); bs[bs.length - 1]?.click(); });
   await p2.waitForTimeout(600);
   const left = await p2.locator('[role="checkbox"][aria-checked="false"]').count();
   const full = await p2.getByRole("button", { name: "Minimize" }).count(), mini = await p2.getByLabel("Expand rest timer").count();
-  check("[control] one skipped set is still unticked", left === 1, String(left));
+  check("[control] two skipped sets are still unticked", left === 2, String(left));
   check("[skipped set] the final set of the final exercise opens minimized", full === 0 && mini === 1, `full=${full} mini=${mini}`);
   await p2.close();
 }
