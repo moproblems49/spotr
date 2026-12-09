@@ -1,4 +1,4 @@
-// v178091717124
+// v178091717125
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -3063,7 +3063,13 @@ function ThemeDecor({ kind }) {
           91% { opacity:1; }
           100% { opacity:0; transform: translate3d(122vw,2vh,0); }
         }
-        @media (prefers-reduced-motion: reduce) { .seshd-decor * { animation: none !important; } }
+        /* REDUCE MOTION FREEZES THE ORNAMENTS, IT DOES NOT DELETE THEM. animation:none dropped
+           every traveller back to its un-animated resting style (opacity 0 at the top edge), so
+           a Reduce Motion user got no seasonal ornaments at all. Pausing keeps each one at the
+           frame its NEGATIVE delay already put it on, which scatters them across the screen as
+           a still picture — no motion, same theme. Covers the behind-the-nav layer too: the
+           grass kept swaying under the old rule because it lives outside .seshd-decor. */
+        @media (prefers-reduced-motion: reduce) { .seshd-decor *, .seshd-decor-back * { animation-play-state: paused !important; } }
       `}</style>
       {kind === "halloween" && <>
         <Web/>
