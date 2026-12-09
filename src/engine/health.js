@@ -107,32 +107,43 @@ const AWAKE_STEPS_PER_H = 120;
 const REST_RECHARGE_PER_H = 2;  // net ≈ +1.1/h once the 0.9/h awake drain is netted off
 const NAP_RECHARGE_PER_H = 8;   // an hour ASLEEP; last night's recharge runs ~6-8/h, see napBlocks
 
+// A NAP RECHARGES AT A SLEEP RATE — for the minutes you were actually ASLEEP. A nap block can
+// hold awake gaps (pickSleepBlock's grouping joins fragments up to an hour apart), so crediting
+// its start-to-end overlap turned scattered sofa dozing — 30 asleep minutes spread over five hours
+// — into a five-hour nap worth +23 (measured by audit). The credit is the hour's share of the
+// span, scaled by the block's asleep minutes over its span. It is gated on the hour being TODAY,
+// and deliberately NOT on the step buckets: a nap is sleep data, and the day with no steps at all
+// is the sick day, which is exactly when the nap matters.
+function napHourCredit(store, hourStartMs, todayKey) {
+  if (dateKeyOf(new Date(hourStartMs)) !== todayKey) return 0;
+  const hourEnd = hourStartMs + 36e5;
+  let asleepMs = 0;
+  for (const n of (store?.recovery?.naps || [])) {
+    const s0 = Date.parse(n?.start), e0 = Date.parse(n?.end);
+    if (!Number.isFinite(s0) || !Number.isFinite(e0) || e0 <= s0) continue;
+    const ov = Math.max(0, Math.min(e0, hourEnd) - Math.max(s0, hourStartMs));
+    const density = Math.min(1, Math.max(0, (Number(n.minutes) || 0) * 60000 / (e0 - s0)));
+    asleepMs += ov * density;
+  }
+  return NAP_RECHARGE_PER_H * Math.min(1, asleepMs / 36e5);
+}
+
 function restfulHourRecharge(store, hourStartMs, todayKey) {
-  if (store?.activityHourlyDate !== todayKey) return 0;
+  // The resting credit needs fresh buckets (without them, still and no-data look the same); the
+  // nap credit does not. An hour you slept in REPLACES the resting credit rather than adding to it.
+  // Both the headline walk and the 24h chart get naps from here (the chart also calls
+  // napHourCredit directly on its no-bucket path), so they agree about naps by construction.
+  const nap = napHourCredit(store, hourStartMs, todayKey);
+  if (store?.activityHourlyDate !== todayKey) return nap;
   const hourly = store.activityHourly;
-  if (!hourly) return 0;
+  if (!hourly) return nap;
   const anyData = Object.values(hourly).some(a => a && (a.steps || a.kcal));
-  if (!anyData) return 0;
+  if (!anyData) return nap;
   const d = new Date(hourStartMs);
-  const k = dateKeyOf(d);
-  if (k !== todayKey) return 0;   // buckets are hour-of-day for TODAY only
+  if (dateKeyOf(d) !== todayKey) return 0;   // buckets are hour-of-day for TODAY only
   const a = hourly[d.getHours()];
   const steps = a?.steps || 0, kcal = a?.kcal || 0;
   const rest = (steps > REST_STEPS_PER_H || kcal > REST_KCAL_PER_H) ? 0 : REST_RECHARGE_PER_H;
-  // A NAP RECHARGES AT A SLEEP RATE, PRORATED BY HOW MUCH OF THIS HOUR IT COVERED. It lives HERE,
-  // not in either walker, because the headline and the 24h chart both call this function for the
-  // same hours — so they agree about naps by construction, and both already cap the credit at the
-  // morning charge. It REPLACES the resting credit rather than adding to it (an hour you slept in
-  // is not also an hour you sat still on top), and it sits after the same freshness gates, so a
-  // stale read cannot credit anything. A 30-minute nap is worth +4, an hour +8.
-  const hourEnd = hourStartMs + 36e5;
-  let napMs = 0;
-  for (const n of (store.recovery?.naps || [])) {
-    const s0 = Date.parse(n?.start), e0 = Date.parse(n?.end);
-    if (!Number.isFinite(s0) || !Number.isFinite(e0)) continue;
-    napMs += Math.max(0, Math.min(e0, hourEnd) - Math.max(s0, hourStartMs));
-  }
-  const nap = NAP_RECHARGE_PER_H * Math.min(1, napMs / 36e5);
   return Math.max(rest, nap);
 }
 
@@ -851,6 +862,13 @@ function computeBodyBatteryTimeline(store) {
       const from = Math.max(hourStart, wakeTime.getTime(), dayStartMs);
       const to = Math.min(hourEnd, now.getTime());
       if (to > from) drain += staleDayDrainPerHour * ((to - from) / 36e5);
+    }
+    // Naps on an hour WITHOUT usable buckets (the branch above already got them through
+    // restfulHourRecharge). The headline's walk credits them on every hour, so this keeps the two
+    // in step when the step data is stale or missing.
+    if (useActivity && !(hourlyUsable && keyOf(new Date(hourStart)) === keyOf(now))
+        && !sessions.some(x => Math.min(x.endMs, hourEnd) > Math.max(x.startMs, hourStart))) {
+      drain -= napHourCredit(store, hourStart, keyOf(now));
     }
     return drain;
   };
@@ -1606,4 +1624,4 @@ async function readRecoveryFrom(H, now) {
 }
 
 
-export { napBlocks, NAP_RECHARGE_PER_H, NAP_MIN_MIN, wholeDayActivityRaw, ACTIVITY_KNEE, ANCHOR_SLACK_H, AWAKE_STEPS_PER_H, HOUR_KNEE, MAX_ANCHOR_SPAN_H, MAX_SLEEP_SPAN_H, MIN_BASELINE_PERIODS, MIN_MAIN_SLEEP_H, NIGHT_SHIFT_MS, READY_TO_PUSH, REST_KCAL_PER_H, REST_RECHARGE_PER_H, REST_STEPS_PER_H, SLEEP_GAP_MIN, STALE_HRV_MS, WORKOUT_KNEE, activityRawSinceWake, earliestActiveHourToday, hrvReading, isOvernightSample, isSmallHours, medianOf, newestGroup, nightKeyOf, personalBaseline, pickSleepBlock, pinToLastNight, recoveryScoreFrom, recoveryTimeHours, recoveryVerdict, restfulHourRecharge, sessionDrain, sleepQualityMult, softCap, softCapActivity, softCapHour, softCapWorkout, stageMinutes, trustedSleepWindow, computeBodyBattery, computeBodyBatteryTimeline, readRecoveryFrom };
+export { napBlocks, napHourCredit, NAP_RECHARGE_PER_H, NAP_MIN_MIN, wholeDayActivityRaw, ACTIVITY_KNEE, ANCHOR_SLACK_H, AWAKE_STEPS_PER_H, HOUR_KNEE, MAX_ANCHOR_SPAN_H, MAX_SLEEP_SPAN_H, MIN_BASELINE_PERIODS, MIN_MAIN_SLEEP_H, NIGHT_SHIFT_MS, READY_TO_PUSH, REST_KCAL_PER_H, REST_RECHARGE_PER_H, REST_STEPS_PER_H, SLEEP_GAP_MIN, STALE_HRV_MS, WORKOUT_KNEE, activityRawSinceWake, earliestActiveHourToday, hrvReading, isOvernightSample, isSmallHours, medianOf, newestGroup, nightKeyOf, personalBaseline, pickSleepBlock, pinToLastNight, recoveryScoreFrom, recoveryTimeHours, recoveryVerdict, restfulHourRecharge, sessionDrain, sleepQualityMult, softCap, softCapActivity, softCapHour, softCapWorkout, stageMinutes, trustedSleepWindow, computeBodyBattery, computeBodyBatteryTimeline, readRecoveryFrom };

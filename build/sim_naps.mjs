@@ -93,5 +93,26 @@ check("5. yesterday's nap credits nothing today", yday.level === base.level, `${
   const p14 = pts.find(p => p.ts === at(22, 14)), p15 = pts.find(p => p.ts === at(22, 15));
   check("4b. the chart climbs a nap-sized step across the nap hour", p14 && p15 && p15.level - p14.level >= NAP_RECHARGE_PER_H - 2, JSON.stringify({ p14: p14?.level, p15: p15?.level }));
 }
+// ── 6. A nap with awake gaps inside it is credited for the minutes ASLEEP, not its span. ──
+// Audit, Dec 9: 30 asleep minutes spread over 12:00-16:40 read as a 4.7h nap worth +23.
+{
+  const spread = computeBodyBattery(build([{ start: iso(at(22, 12)), end: iso(at(22, 16, 40)), minutes: 30 }]));
+  check("6. 30 minutes asleep spread over 4.7h is worth about +4, not +23", spread.level - base.level <= 3,
+    `no nap ${base.level}, spread nap ${spread.level}`);
+}
+// ── 7. A nap on a day with NO step data still counts (the sick day), and the chart agrees. ──
+{
+  const noSteps = (naps) => ({ ...build(naps), activityHourly: undefined, activityHourlyDate: undefined, activity: undefined });
+  const b0 = computeBodyBattery(noSteps(undefined)).level;
+  const nap = [{ start: iso(at(22, 13)), end: iso(at(22, 15)), minutes: 120 }];
+  const b1 = computeBodyBattery(noSteps(nap)).level;
+  check("7a. a 2-hour nap raises the battery with no step data at all", b1 - b0 >= 10, `${b0} -> ${b1}`);
+  const tl = computeBodyBatteryTimeline(noSteps(nap));
+  const pts = (Array.isArray(tl) ? tl : (tl.points || []));
+  const p18 = pts.find(p => p.ts === at(22, 18));
+  const keep = NOW.getTime(); NOW.setTime(at(22, 18));
+  const h18 = computeBodyBattery(noSteps(nap)).level; NOW.setTime(keep);
+  check("7b. chart and headline agree on a no-steps nap day", p18 && Math.abs(p18.level - h18) <= 1, JSON.stringify({ chart: p18?.level, head: h18 }));
+}
 console.log(fails ? `FAIL all (${fails})` : "PASS all");
 process.exit(fails ? 1 : 0);
