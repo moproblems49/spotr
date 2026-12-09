@@ -1,4 +1,4 @@
-// v178091717122
+// v178091717123
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -472,7 +472,7 @@ const sb = (() => {
   // ── UNIVERSAL WRITE-RETRY QUEUE ───────────────────────────────────────────
   // Wraps a server write so that if it fails due to being OFFLINE (network error), the write is
   // saved to a durable queue and replayed on reconnect — instead of being silently lost. Only
-  // idempotent "set" writes (PATCH / DELETE) are queued: replaying them is safe (last-write-wins),
+  // idempotent writes (PATCH / DELETE, or an on_conflict upsert POST that opts in) are queued: replaying them is safe (last-write-wins),
   // whereas replaying a POST could double-insert. Validation/auth errors (4xx) are NOT queued — the
   // write is bad and would retry forever — they reject so the caller can handle them.
   const WRITE_QUEUE_KEY = "seshd_write_queue";
@@ -530,6 +530,10 @@ const sb = (() => {
         // workouts — the exact bug the opt-in was added to fix, reproduced by the mechanism that
         // fixed it. A POST is never deduped now; replaying an on_conflict upsert is a no-op, which
         // is the whole reason it is allowed in here at all.
+        // A POST byte-identical to one already queued adds nothing (an upsert replayed twice is
+        // the same write), so it is dropped — otherwise every offline workout re-queues the whole
+        // PR map and the 200-entry cap starts evicting unrelated writes.
+        if (method === "POST" && q.some(item => item.path === path && item.method === "POST" && item.body === (opts.body || null))) return null;
         const filtered = method === "POST" ? q.slice()
           : q.filter(item => !(item.path === path && item.method === method));
         filtered.push({ path, method, body: opts.body || null, headers_extra: opts.headers_extra || null, ts: Date.now() });
@@ -10645,7 +10649,7 @@ function mergeExerciseNames(mapping, store, setStore, currentUserId, token) {
       try { sb.queueWrite(`workout_history?id=eq.${sid}`, { method: "PATCH", body: JSON.stringify({ exercises }) }, tok).catch(() => {}); } catch (e) {}
     });
     prUpserts.forEach(({ exercise_name, weight_lbs }) => {
-      try { sb.queueWrite(`personal_records?on_conflict=user_id,exercise_name`, { method: "POST", headers_extra: { "Prefer": "resolution=merge-duplicates" }, body: JSON.stringify({ user_id: currentUserId, exercise_name, weight_lbs }) }, tok).catch(() => {}); } catch (e) {}
+      try { sb.queueWrite(`personal_records?on_conflict=user_id,exercise_name`, { method: "POST", idempotent: true, headers_extra: { "Prefer": "resolution=merge-duplicates" }, body: JSON.stringify({ user_id: currentUserId, exercise_name, weight_lbs }) }, tok).catch(() => {}); } catch (e) {}
     });
     prDeletes.forEach((oldName) => {
       try { sb.queueWrite(`personal_records?user_id=eq.${currentUserId}&exercise_name=eq.${encodeURIComponent(oldName)}`, { method: "DELETE" }, tok).catch(() => {}); } catch (e) {}
@@ -14406,7 +14410,7 @@ function WorkoutTracker({ store, setStore, onShareWorkout, onSaveWorkout, onSave
                           (workoutSummary.prs || []).forEach(pr => {
                             const prevWeight = u.prevPRs?.[pr.name];
                             if (typeof prevWeight === "number") {
-                              sb.queueWrite(`personal_records?on_conflict=user_id,exercise_name`, { method:"POST", headers_extra: { "Prefer": "resolution=merge-duplicates" }, body: JSON.stringify({ user_id: currentUserId, exercise_name: pr.name, weight_lbs: prevWeight }) }, tok).catch(() => {});
+                              sb.queueWrite(`personal_records?on_conflict=user_id,exercise_name`, { method:"POST", idempotent: true, headers_extra: { "Prefer": "resolution=merge-duplicates" }, body: JSON.stringify({ user_id: currentUserId, exercise_name: pr.name, weight_lbs: prevWeight }) }, tok).catch(() => {});
                             } else {
                               sb.queueWrite(`personal_records?user_id=eq.${currentUserId}&exercise_name=eq.${encodeURIComponent(pr.name)}`, { method:"DELETE" }, tok).catch(() => {});
                             }
@@ -20894,7 +20898,7 @@ function AppInner() {
         if (tokPR && currentUserId && !isGuest) {
           Object.entries(historyPRs).forEach(([name, w]) => {
             if (typeof w === "number" && w > (appPrs[name] || 0)) {
-              sb.queueWrite(`personal_records?on_conflict=user_id,exercise_name`, { method:"POST", headers_extra: { "Prefer": "resolution=merge-duplicates" }, body: JSON.stringify({ user_id: currentUserId, exercise_name: name, weight_lbs: w }) }, tokPR).catch(()=>{});
+              sb.queueWrite(`personal_records?on_conflict=user_id,exercise_name`, { method:"POST", idempotent: true, headers_extra: { "Prefer": "resolution=merge-duplicates" }, body: JSON.stringify({ user_id: currentUserId, exercise_name: name, weight_lbs: w }) }, tokPR).catch(()=>{});
             }
           });
           // Persist a freshly-rebuilt PR-hit log when the server had none, so Wrapped works on
@@ -22040,7 +22044,7 @@ function AppInner() {
           sb.queueWrite(`profiles?id=eq.${currentUserId}`, { method:"PATCH", body: JSON.stringify({ pr_events: keptPrEvents }) }, tok).catch(() => {});
           for (const [n, w] of delPrChanged) {
             if (w > 0) {
-              sb.queueWrite(`personal_records?on_conflict=user_id,exercise_name`, { method:"POST", headers_extra: { "Prefer": "resolution=merge-duplicates" }, body: JSON.stringify({ user_id: currentUserId, exercise_name: n, weight_lbs: w }) }, tok).catch(()=>{});
+              sb.queueWrite(`personal_records?on_conflict=user_id,exercise_name`, { method:"POST", idempotent: true, headers_extra: { "Prefer": "resolution=merge-duplicates" }, body: JSON.stringify({ user_id: currentUserId, exercise_name: n, weight_lbs: w }) }, tok).catch(()=>{});
             } else {
               sb.queueWrite(`personal_records?user_id=eq.${currentUserId}&exercise_name=eq.${encodeURIComponent(n)}`, { method: "DELETE" }, tok).catch(()=>{});
             }
@@ -22249,8 +22253,10 @@ function AppInner() {
             // Same missing conflict target as the migration path above — and this one runs on
             // EVERY finished workout over the whole PR map, which is what a logs sweep saw as
             // 150 duplicate-key errors inside eight seconds.
-            await sb.query("personal_records?on_conflict=user_id,exercise_name", {
-              method:"POST",
+            // queueWrite + idempotent: a PR set with no signal is queued and replayed on
+            // reconnect instead of thrown away (the upsert makes a replay a no-op).
+            await sb.queueWrite("personal_records?on_conflict=user_id,exercise_name", {
+              method:"POST", idempotent: true,
               headers_extra: { "Prefer": "resolution=merge-duplicates" },
               body: JSON.stringify({ user_id: currentUserId, exercise_name: exName, weight_lbs: weight })
             }, tok);
@@ -24020,7 +24026,7 @@ function AppInner() {
                     // lets loadUserData's max-wins merge resurrect the deleted PR on next launch.
                     for (const [n, w] of prChanged) {
                       if (w > 0) {
-                        sb.queueWrite(`personal_records?on_conflict=user_id,exercise_name`, { method:"POST", headers_extra: { "Prefer": "resolution=merge-duplicates" }, body: JSON.stringify({ user_id: currentUserId, exercise_name: n, weight_lbs: w }) }, tok).catch(()=>{});
+                        sb.queueWrite(`personal_records?on_conflict=user_id,exercise_name`, { method:"POST", idempotent: true, headers_extra: { "Prefer": "resolution=merge-duplicates" }, body: JSON.stringify({ user_id: currentUserId, exercise_name: n, weight_lbs: w }) }, tok).catch(()=>{});
                       } else {
                         sb.queueWrite(`personal_records?user_id=eq.${currentUserId}&exercise_name=eq.${encodeURIComponent(n)}`, { method: "DELETE" }, tok).catch(()=>{});
                       }
