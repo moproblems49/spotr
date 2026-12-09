@@ -105,6 +105,7 @@ const REST_KCAL_PER_H = 40;     // active energy, above resting burn
 const AWAKE_STEPS_PER_H = 120;
 
 const REST_RECHARGE_PER_H = 2;  // net ≈ +1.1/h once the 0.9/h awake drain is netted off
+const NAP_RECHARGE_PER_H = 8;   // an hour ASLEEP; last night's recharge runs ~6-8/h, see napBlocks
 
 function restfulHourRecharge(store, hourStartMs, todayKey) {
   if (store?.activityHourlyDate !== todayKey) return 0;
@@ -117,8 +118,22 @@ function restfulHourRecharge(store, hourStartMs, todayKey) {
   if (k !== todayKey) return 0;   // buckets are hour-of-day for TODAY only
   const a = hourly[d.getHours()];
   const steps = a?.steps || 0, kcal = a?.kcal || 0;
-  if (steps > REST_STEPS_PER_H || kcal > REST_KCAL_PER_H) return 0;
-  return REST_RECHARGE_PER_H;
+  const rest = (steps > REST_STEPS_PER_H || kcal > REST_KCAL_PER_H) ? 0 : REST_RECHARGE_PER_H;
+  // A NAP RECHARGES AT A SLEEP RATE, PRORATED BY HOW MUCH OF THIS HOUR IT COVERED. It lives HERE,
+  // not in either walker, because the headline and the 24h chart both call this function for the
+  // same hours — so they agree about naps by construction, and both already cap the credit at the
+  // morning charge. It REPLACES the resting credit rather than adding to it (an hour you slept in
+  // is not also an hour you sat still on top), and it sits after the same freshness gates, so a
+  // stale read cannot credit anything. A 30-minute nap is worth +4, an hour +8.
+  const hourEnd = hourStartMs + 36e5;
+  let napMs = 0;
+  for (const n of (store.recovery?.naps || [])) {
+    const s0 = Date.parse(n?.start), e0 = Date.parse(n?.end);
+    if (!Number.isFinite(s0) || !Number.isFinite(e0)) continue;
+    napMs += Math.max(0, Math.min(e0, hourEnd) - Math.max(s0, hourStartMs));
+  }
+  const nap = NAP_RECHARGE_PER_H * Math.min(1, napMs / 36e5);
+  return Math.max(rest, nap);
 }
 
 
@@ -964,11 +979,11 @@ const MIN_MAIN_SLEEP_H = 2.5;  // anything shorter is a nap, never "last night"
 
 const MAX_SLEEP_SPAN_H = 16;   // no real night spans longer — that's duplicated/garbage data
 
-function pickSleepBlock(samples) {
+function groupSleepBlocks(samples) {
   const clean = (samples || [])
     .filter(s => s && s.startMs != null && s.endMs != null && s.endMs > s.startMs)
     .sort((a, b) => a.startMs - b.startMs);
-  if (!clean.length) return null;
+  if (!clean.length) return [];
   // Track the reported minutes AND the union of the intervals actually covered. More than one
   // source can write the same night (Apple Watch plus a sleep app, each with its own sourceName),
   // and simply summing turned one 8h night into "16h of sleep in an 8h window". Taking the smaller
@@ -988,6 +1003,12 @@ function pickSleepBlock(samples) {
     }
   }
   for (const b of blocks) b.minutes = Math.min(b.reported, b.coveredMs / 60000);
+  return blocks;
+}
+
+function pickSleepBlock(samples) {
+  const blocks = groupSleepBlocks(samples);
+  if (!blocks.length) return null;
   const sane = blocks.filter(b => (b.endMs - b.startMs) <= MAX_SLEEP_SPAN_H * 36e5);
   const pool = sane.length ? sane : blocks;
   const main = pool.filter(b => b.minutes >= MIN_MAIN_SLEEP_H * 60);
@@ -995,6 +1016,20 @@ function pickSleepBlock(samples) {
   // only caught naps, take the longest rather than inventing a night out of a 20-minute doze.
   if (main.length) return main.reduce((a, b) => (b.endMs > a.endMs ? b : a));
   return pool.reduce((a, b) => (b.minutes > a.minutes ? b : a));
+}
+
+// NAPS. pickSleepBlock picks ONE main block and a short sleep after it used to be thrown away, so
+// an afternoon nap recharged the battery no more than sitting still did (Mo, Aug 1, from the
+// Garmin comparison). These are the sleep blocks that START after the main one ended, at least
+// NAP_MIN_MIN long — a 10-minute doze on the sofa is rest, not sleep, and is already covered by the
+// resting-hour credit. Anything 2.5h or longer would itself have been picked as the main block.
+const NAP_MIN_MIN = 20;
+function napBlocks(samples, mainEndMs, nowMs) {
+  if (mainEndMs == null) return [];
+  return groupSleepBlocks(samples)
+    .filter(b => b.startMs > mainEndMs && b.endMs <= nowMs && b.minutes >= NAP_MIN_MIN
+      && b.minutes < MIN_MAIN_SLEEP_H * 60)
+    .map(b => ({ startMs: b.startMs, endMs: b.endMs, minutes: Math.round(b.minutes) }));
 }
 
 // A "night" is the local noon-to-noon bucket a sample falls in: shift the timestamp back 12h and
@@ -1463,6 +1498,8 @@ async function readRecoveryFrom(H, now) {
       if (block.minutes > 0) out.sleepHours = Math.round((block.minutes / 60) * 10) / 10;
       out.sleepStart = new Date(block.startMs).toISOString();
       out.sleepEnd = new Date(block.endMs).toISOString();
+      const naps = napBlocks(asleepSamples, block.endMs, now.getTime());
+      if (naps.length) out.naps = naps.map(n => ({ start: new Date(n.startMs).toISOString(), end: new Date(n.endMs).toISOString(), minutes: n.minutes }));
       // Per-stage minutes for the chosen night. We were reading these and throwing them away:
       // eight broken hours scored identically to eight restorative ones, and DEEP sleep is what
       // actually drives physical recovery. Absent (deep and REM both 0) means the device reported
@@ -1569,4 +1606,4 @@ async function readRecoveryFrom(H, now) {
 }
 
 
-export { wholeDayActivityRaw, ACTIVITY_KNEE, ANCHOR_SLACK_H, AWAKE_STEPS_PER_H, HOUR_KNEE, MAX_ANCHOR_SPAN_H, MAX_SLEEP_SPAN_H, MIN_BASELINE_PERIODS, MIN_MAIN_SLEEP_H, NIGHT_SHIFT_MS, READY_TO_PUSH, REST_KCAL_PER_H, REST_RECHARGE_PER_H, REST_STEPS_PER_H, SLEEP_GAP_MIN, STALE_HRV_MS, WORKOUT_KNEE, activityRawSinceWake, earliestActiveHourToday, hrvReading, isOvernightSample, isSmallHours, medianOf, newestGroup, nightKeyOf, personalBaseline, pickSleepBlock, pinToLastNight, recoveryScoreFrom, recoveryTimeHours, recoveryVerdict, restfulHourRecharge, sessionDrain, sleepQualityMult, softCap, softCapActivity, softCapHour, softCapWorkout, stageMinutes, trustedSleepWindow, computeBodyBattery, computeBodyBatteryTimeline, readRecoveryFrom };
+export { napBlocks, NAP_RECHARGE_PER_H, NAP_MIN_MIN, wholeDayActivityRaw, ACTIVITY_KNEE, ANCHOR_SLACK_H, AWAKE_STEPS_PER_H, HOUR_KNEE, MAX_ANCHOR_SPAN_H, MAX_SLEEP_SPAN_H, MIN_BASELINE_PERIODS, MIN_MAIN_SLEEP_H, NIGHT_SHIFT_MS, READY_TO_PUSH, REST_KCAL_PER_H, REST_RECHARGE_PER_H, REST_STEPS_PER_H, SLEEP_GAP_MIN, STALE_HRV_MS, WORKOUT_KNEE, activityRawSinceWake, earliestActiveHourToday, hrvReading, isOvernightSample, isSmallHours, medianOf, newestGroup, nightKeyOf, personalBaseline, pickSleepBlock, pinToLastNight, recoveryScoreFrom, recoveryTimeHours, recoveryVerdict, restfulHourRecharge, sessionDrain, sleepQualityMult, softCap, softCapActivity, softCapHour, softCapWorkout, stageMinutes, trustedSleepWindow, computeBodyBattery, computeBodyBatteryTimeline, readRecoveryFrom };

@@ -1,4 +1,4 @@
-// v178091717125
+// v178091717126
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -3816,7 +3816,7 @@ function MuscleHeatmap({ store, setStore, currentUserId, token, unit = "lbs", C 
                   bb.activityDrain ? { label: "Activity drain", value: `−${bb.activityDrain}`, detail: "Steps and active energy" } : null,
                   // Shown whenever it's non-zero so a rising line has a visible cause — otherwise
                   // the number going UP mid-afternoon looks like a glitch.
-                  bb.restRecharge ? { label: "Rest recovery", value: `+${bb.restRecharge}`, detail: "Hours you were genuinely still" } : null,
+                  bb.restRecharge ? { label: "Rest recovery", value: `+${bb.restRecharge}`, detail: (store.recovery?.naps || []).some(n => n?.start && dateKeyOf(Date.parse(n.start)) === dateKeyOf(Date.now())) ? "Naps and hours you were still" : "Hours you were genuinely still" } : null,
                   // Deep sleep drives the recharge, so show the input — same argument as steps.
                   (rec?.sleepDeepMin != null) ? { label: "Deep sleep",
                     value: `${Math.floor(rec.sleepDeepMin / 60)}h ${rec.sleepDeepMin % 60}m`,
@@ -5665,7 +5665,7 @@ export { trainedForAWeek, nextReviewLabel, buildCoachContext, daysSinceMuscleTra
 
 
 export { historySetsSummary, exerciseProgressed, getExerciseTrend, loadIncrement, parseRepRange } from "./engine/workout.js";
-export { activityRawSinceWake, earliestActiveHourToday, hrvReading, personalBaseline, pickSleepBlock, pinToLastNight, recoveryScoreFrom, sessionDrain, sleepQualityMult, softCapActivity, softCapHour, softCapWorkout, stageMinutes, trustedSleepWindow } from "./engine/health.js";
+export { napBlocks, NAP_RECHARGE_PER_H, REST_RECHARGE_PER_H, activityRawSinceWake, earliestActiveHourToday, hrvReading, personalBaseline, pickSleepBlock, pinToLastNight, recoveryScoreFrom, sessionDrain, sleepQualityMult, softCapActivity, softCapHour, softCapWorkout, stageMinutes, trustedSleepWindow } from "./engine/health.js";
 
 // The 24h Body Battery curve (used inside the detail sheet). Extracted into its own component
 // so it can own the hold-to-read scrub state — the previous inline IIFE couldn't hold hooks.

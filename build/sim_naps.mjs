@@ -1,0 +1,97 @@
+// A NAP RECHARGES THE BODY BATTERY.
+//
+// pickSleepBlock keeps ONE main sleep block, so an afternoon nap used to be thrown away and
+// recharged nothing more than sitting still. readRecoveryFrom now records today's naps (sleep
+// blocks that START after the main one ended, >= NAP_MIN_MIN long) and restfulHourRecharge — which
+// the headline AND the 24h chart both call — credits a napped hour at NAP_RECHARGE_PER_H instead of
+// the 2-point resting credit. What this pins:
+//   1. the real readRecoveryFrom pipeline turns a 14:00-15:00 watch nap into `naps`, keeps the
+//      main night unchanged, and ignores a 12-minute doze;
+//   2. that nap raises the headline by the difference between a sleep hour and a resting hour;
+//   3. a doze below the minimum changes nothing;
+//   4. the chart's last walked point and the headline still agree (they share the function);
+//   5. a nap from YESTERDAY credits nothing today.
+import { JSDOM } from "jsdom";
+const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "https://app.test/" });
+global.window = dom.window; global.document = dom.window.document;
+Object.defineProperty(global, "navigator", { value: dom.window.navigator, configurable: true });
+global.localStorage = dom.window.localStorage;
+
+let fails = 0;
+const check = (l, c, d) => { if (c) console.log(`PASS ${l}`); else { fails++; console.log(`FAIL ${l}${d ? " — " + d : ""}`); } };
+
+const NOW = new Date(2026, 6, 22, 18, 30, 0);
+const RealDate = Date;
+global.Date = class extends RealDate {
+  constructor(...a) { if (!a.length) return new RealDate(NOW.getTime()); return new RealDate(...a); }
+  static now() { return NOW.getTime(); }
+};
+
+const { computeBodyBattery, computeBodyBatteryTimeline, readRecoveryFrom, napBlocks, NAP_RECHARGE_PER_H, REST_RECHARGE_PER_H } = await import("./app.mjs");
+const at = (d, h, m = 0) => new RealDate(2026, 6, d, h, m, 0).getTime();
+const iso = t => new RealDate(t).toISOString();
+
+// ── 1. The real pipeline: a night, a real nap, a doze. ─────────────────────────────────────
+{
+  const rows = [];
+  const push = (state, a, b) => rows.push({ sleepState: state, startDate: iso(a), endDate: iso(b), value: String((b - a) / 60000) });
+  push("light", at(21, 23, 30), at(22, 2)); push("deep", at(22, 2), at(22, 3, 30)); push("light", at(22, 3, 30), at(22, 7));
+  push("light", at(22, 14), at(22, 15));        // a real hour-long nap
+  push("light", at(22, 17), at(22, 17, 12));    // a 12-minute doze
+  const H = { async readSamples({ dataType, startDate, endDate, limit }) {
+    if (dataType !== "sleep") return { samples: [] };
+    const a = new RealDate(startDate).getTime(), b = new RealDate(endDate).getTime();
+    return { samples: rows.filter(x => { const t = new RealDate(x.startDate).getTime(); return t >= a && t <= b; })
+      .sort((x, y) => new RealDate(y.startDate) - new RealDate(x.startDate)).slice(0, limit) };
+  } };
+  const out = await readRecoveryFrom(H, new RealDate(NOW.getTime()));
+  check("1a. the main night is still last night", out.sleepEnd === iso(at(22, 7)) && out.sleepHours === 7.5, JSON.stringify({ e: out.sleepEnd, h: out.sleepHours }));
+  check("1b. the hour-long nap is recorded", Array.isArray(out.naps) && out.naps.length === 1
+    && out.naps[0].start === iso(at(22, 14)) && out.naps[0].minutes === 60, JSON.stringify(out.naps));
+  check("1c. the 12-minute doze is not a nap", (out.naps || []).every(n => n.minutes >= 20));
+  check("1d. no main block means no naps", napBlocks([{ startMs: at(22, 14), endMs: at(22, 15), minutes: 60 }], null, NOW.getTime()).length === 0);
+}
+
+// ── 2-5. The Body Battery, headline and chart. ─────────────────────────────────────────────
+const TODAY = "2026-07-22";
+const aSet = () => ({ weight: "185", reps: "8", done: true, type: "normal" });
+const session = (n, endMs) => ({ dayName: "AM Lift", unit: "lbs", duration: 3600, finishedAt: endMs,
+  exercises: Array.from({ length: Math.ceil(n / 4) }, (_, i) => ({ name: `Ex${i}`, sets: Array.from({ length: Math.min(4, n - i * 4) }, aSet) })) });
+// Busy hours everywhere EXCEPT the nap hour, so only that hour can earn a recharge and the
+// difference is exactly what the nap is worth.
+const hourly = {};
+for (let h = 7; h <= 17; h++) hourly[h] = { steps: 900, kcal: 80 };
+hourly[14] = { steps: 0, kcal: 0 };
+const build = (naps) => ({
+  history: { [TODAY]: { s1: session(24, at(22, 10)) } },
+  recovery: { recoveryScore: 0.7, sleepHours: 7.5, sleepStart: iso(at(21, 23, 30)), sleepEnd: iso(at(22, 7)), naps },
+  activity: { date: TODAY, steps: 9000, activeKcal: 800 },
+  activityHourly: hourly, activityHourlyDate: TODAY,
+});
+const base = computeBodyBattery(build(undefined));
+const napped = computeBodyBattery(build([{ start: iso(at(22, 14)), end: iso(at(22, 15)), minutes: 60 }]));
+const dozed = computeBodyBattery(build([{ start: iso(at(22, 14)), end: iso(at(22, 14, 10)), minutes: 10 }]));
+const yday = computeBodyBattery(build([{ start: iso(at(21, 14)), end: iso(at(21, 15)), minutes: 60 }]));
+console.log("no nap", base.level, "rest", base.restRecharge, "| nap", napped.level, "rest", napped.restRecharge);
+const expect = NAP_RECHARGE_PER_H - REST_RECHARGE_PER_H;
+check(`2. an hour-long nap is worth ${expect} more than sitting still`, napped.level - base.level === expect,
+  `no nap ${base.level}, nap ${napped.level}`);
+check("3. a 10-minute slice of an hour earns no more than resting", dozed.level === base.level, `${dozed.level} vs ${base.level}`);
+check("5. yesterday's nap credits nothing today", yday.level === base.level, `${yday.level} vs ${base.level}`);
+{
+  // Agreement is measured on the SECOND-to-last point: the last one is pinned to the headline
+  // by construction, so comparing through it can only ever report agreement.
+  const tl = computeBodyBatteryTimeline(build([{ start: iso(at(22, 14)), end: iso(at(22, 15)), minutes: 60 }]));
+  const pts = (Array.isArray(tl) ? tl : (tl.points || [])).filter(p => p.ts <= NOW.getTime());
+  const hr18 = pts.find(p => p.ts === at(22, 18));
+  const RealNow = NOW.getTime();
+  NOW.setTime(at(22, 18));
+  const head18 = computeBodyBattery(build([{ start: iso(at(22, 14)), end: iso(at(22, 15)), minutes: 60 }])).level;
+  NOW.setTime(RealNow);
+  check("4. the chart and the headline agree after a nap (18:00 point)", hr18 && Math.abs(hr18.level - head18) <= 1,
+    JSON.stringify({ chart: hr18?.level, head: head18 }));
+  const p14 = pts.find(p => p.ts === at(22, 14)), p15 = pts.find(p => p.ts === at(22, 15));
+  check("4b. the chart climbs a nap-sized step across the nap hour", p14 && p15 && p15.level - p14.level >= NAP_RECHARGE_PER_H - 2, JSON.stringify({ p14: p14?.level, p15: p15?.level }));
+}
+console.log(fails ? `FAIL all (${fails})` : "PASS all");
+process.exit(fails ? 1 : 0);
