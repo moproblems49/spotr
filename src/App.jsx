@@ -1,4 +1,4 @@
-// v178091717123
+// v178091717124
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -3436,6 +3436,35 @@ function bodyGreys(C) {
 // DERIVED from the palette rather than hardcoded (see the note above), so a lazy file that keeps
 // its own copy would be a second answer to "what colour is the body" the moment a theme is added.
 export { bodyGreys };
+// ★ A CATEGORY COLOUR MUST NOT LAND ON THE THEME'S OWN ACCENT. The accent is reserved for things
+// you EARNED (PRs, progress, the streak), so a muscle-group bar or a strength level painted in it
+// reads as one of those. The category maps are written once per light/dark, while every theme picks
+// its own accent, so two collisions shipped unnoticed: on Midnight the Push bar and the Novice level
+// were the accent to within deltaE 1.5 (indistinguishable), and on Halloween the Exceptional level
+// was its orange (deltaE 6). This swaps any entry within ACCENT_CLASH_DE of the accent for its
+// listed alternate — a rule, not a per-theme patch, so a theme added later is covered too, and
+// sim_categorycolors fails if any theme ends up with a clash this cannot resolve.
+const ACCENT_CLASH_DE = 10;
+function _hexLab(h) {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255)
+    .map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  const f = v => v > 0.008856 ? Math.cbrt(v) : 7.787 * v + 16 / 116;
+  const x = f((r * 0.4124 + g * 0.3576 + b * 0.1805) / 0.95047), y = f(r * 0.2126 + g * 0.7152 + b * 0.0722),
+        z = f((r * 0.0193 + g * 0.1192 + b * 0.9505) / 1.08883);
+  return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+}
+function colorDeltaE(a, b) {
+  if (!/^#[0-9a-f]{6}$/i.test(a || "") || !/^#[0-9a-f]{6}$/i.test(b || "")) return Infinity;
+  const p = _hexLab(a), q = _hexLab(b);
+  return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+}
+function offAccent(map, accent, alts) {
+  const out = { ...map };
+  for (const k of Object.keys(out)) if (alts[k] && colorDeltaE(out[k], accent) < ACCENT_CLASH_DE) out[k] = alts[k];
+  return out;
+}
+const CATEGORY_ALTS = { Push: "#22d3ee", Novice: "#22d3ee", Exceptional: "#fdba74" };
+export { offAccent, colorDeltaE, ACCENT_CLASH_DE, CATEGORY_ALTS };
 // A muscle you trained ZERO times is DATA, not absence — see the note below on why it must not be
 // the body colour. It is one step off the silhouette, still quiet enough that the filled muscles
 // own the map.
@@ -7106,9 +7135,9 @@ function MuscleBalance({ store, C, days = 30 }) {
   // — all under the graphical floor, and now facing FOUR light themes instead of one. The bars
   // are labelled so nothing was unreadable, but a bar you cannot see encodes nothing. Split per
   // theme the way LEVEL_COLOR already is; Legs (#8b5cf6) clears on both and is shared.
-  const GROUP_COLOR = C.isDark
+  const GROUP_COLOR = offAccent(C.isDark
     ? { Push:"#60a5fa", Pull:"#34d399", Legs:"#8b5cf6", Core:"#fbbf24", Cardio:"#f472b6", Other:C.muted }
-    : { Push:"#2563eb", Pull:"#059669", Legs:"#8b5cf6", Core:"#b45309", Cardio:"#db2777", Other:C.muted };
+    : { Push:"#2563eb", Pull:"#059669", Legs:"#8b5cf6", Core:"#b45309", Cardio:"#db2777", Other:C.muted }, C.accent, CATEGORY_ALTS);
 
   if (!data.total) {
     // A floating centered paragraph with no heading, sitting directly above the readiness card,
@@ -17644,9 +17673,9 @@ function ProfileScreen({ userId, store, setStore, onOpenCoach, currentUserId, on
             // theme's tones stay; light gets its own darker set clearing 4.5:1+ as text (and, since
             // darker, the badge below now needs light ink instead of the near-black it used against
             // the old light-theme fills).
-            const LEVEL_COLOR = C.isDark
+            const LEVEL_COLOR = offAccent(C.isDark
               ? { Untrained:C.muted, Novice:"#60a5fa", Intermediate:"#34d399", Proficient:"#7ed957", Advanced:"#a3e635", Exceptional:"#fb923c", Elite:"#fbbf24", "World Class":"#f43f5e" }
-              : { Untrained:C.muted, Novice:"#1d4ed8", Intermediate:"#047857", Proficient:"#4d7c0f", Advanced:"#3f6212", Exceptional:"#c2410c", Elite:"#92400e", "World Class":"#be123c" };
+              : { Untrained:C.muted, Novice:"#1d4ed8", Intermediate:"#047857", Proficient:"#4d7c0f", Advanced:"#3f6212", Exceptional:"#c2410c", Elite:"#92400e", "World Class":"#be123c" }, C.accent, CATEGORY_ALTS);
             const levelBadgeInk = C.isDark ? "#0a0a0a" : "#ffffff";
             const SexToggle = () => (
               <div style={{ display:"flex", background:C.divider, borderRadius:14, padding:2, gap:1 }}>
