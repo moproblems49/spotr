@@ -1,4 +1,4 @@
-// v178091717128
+// v178091717129
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -12472,22 +12472,11 @@ function WorkoutTracker({ store, setStore, onShareWorkout, onSaveWorkout, onSave
           setRest(null);
         } else {
           const restSecs = restSecondsFor(currentExercise, currentSet, store);
-          // THE WORKOUT'S LAST SET OPENS THE TIMER MINIMIZED (Mo, Dec 6). The full-screen timer
-          // covered Finish at the exact moment Finish is the next thing to tap, and a new user does
-          // not know to minimize it. "Last" = no other set in a named exercise is still unticked.
-          const othersLeft = (p.exercises || []).some((ex, xi) => ex?.name &&
-            (ex.sets || []).some((st, sj) => !(xi === ei && sj === si) && !st.done && st.type !== "warmup"));
-          // ALSO the final set of the final exercise, even with sets skipped earlier — templates often
-          // prescribe 4 sets where the lifter does 3, and an unticked leftover must not put the
-          // full-screen timer over Finish (audit). Warmups never count as "left to do".
-          // AND THE LAST SET OF EVERY EXERCISE (Mo, Dec 9). Between exercises you are moving to new
-          // equipment and want to see what is next, not a full-screen countdown; within an exercise
-          // the full-screen timer stays. "Last" = the final row of this exercise, or no other
-          // working set in it left unticked (same skipped-leftover reasoning as above).
-          const exSets = currentExercise.sets || [];
-          const exerciseDone = si === exSets.length - 1
-            || !exSets.some((st, sj) => sj !== si && !st.done && st.type !== "warmup");
-          setRest({ secs: restSecs, total: restSecs, running: true, startedAt: Date.now(), exerciseIdx: ei, minimized: !othersLeft || exerciseDone });
+          // EVERY SET OPENS THE REST TIMER MINIMIZED (Mo, Dec 9). It used to open full-screen, which
+          // cost a Minimize tap on nearly every set, hid the next weight and any note during the
+          // rest, and on the last set covered Finish — a new user did not know to minimize it. The
+          // bar still counts down and still alerts when rest is over; tapping it opens the big timer.
+          setRest({ secs: restSecs, total: restSecs, running: true, startedAt: Date.now(), exerciseIdx: ei, minimized: true });
           try { LA?.start?.({ totalSeconds: restSecs, exerciseName: currentExercise?.name || "Rest", setsDone: ei + 1, setsTotal: session?.exercises?.length || 1 }); } catch (e) {}
         }
       } else {
