@@ -21,7 +21,7 @@ const ROW = {
   id: "aaaaaaaa-3333-4333-8333-333333333333", user_id: ME,
   day_name: "Heart Day", duration_secs: 3600, unit: "lbs", note: null,
   workout_date: DK, created_at: new Date().toISOString(),
-  hr_summary: { avg: AVG, peak: PEAK, min: 61, samples: 400 },
+  hr_summary: { avg: AVG, peak: PEAK, min: 61, samples: 400, kcal: 83 },
   exercises: [{ name: "Barbell Bench Press", sets: [s(185, 8), s(185, 8)] }],
 };
 
@@ -88,6 +88,10 @@ check("4. ...and the PEAK beside it — this is the bug Mo reported", prof.inclu
   `card shows ${AVG} but not ${PEAK}`);
 check("5. both are labelled, so neither can be read as the other",
   /avg/i.test(prof) && /peak/i.test(prof), prof.slice(0, 240));
+// Workout calories are HIDDEN (Mo, Dec 10: a 99-minute leg day read 83 kcal). The fixture carries
+// a stored kcal so a regression that shows it again prints it here.
+check("5b. a stored workout calorie number is not shown (history or profile card)",
+  !/\b83\b/.test(prof) && !/kcal/i.test(prof) && !/kcal/i.test(hist), (prof.match(/.{0,40}(83|kcal).{0,20}/i) || [""])[0]);
 
 // The two numbers must be in ONE tile, not scattered — assert they share a common ancestor no
 // bigger than a stat tile. A page that merely CONTAINS both numbers somewhere would pass a naive

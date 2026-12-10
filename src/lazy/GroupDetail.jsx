@@ -4,7 +4,7 @@ import { useState, useMemo, useRef, useEffect } from "react";
 import { devError, dateFromKey, workingDone } from "../engine/core.js";
 import { postWorkoutPayload, sessionVolume } from "../engine/workout.js";
 import { prsBySession } from "../engine/insights.js";
-import { F, MONO, Icon, Avatar, Spinner, Sheet, HrStat, toast, haptic, confirmAction, reportContent, SUPABASE_URL, SUPABASE_KEY, uploadGroupImage, signGroupImage, deleteGroupImage, timeAgo, fmtTime, hrInline, asUuidOrNull, SharedPostLink, NAV_CLEARANCE, safeMediaSrc, KB_SAFE_INSET, RADIUS } from "../App.jsx";
+import { F, MONO, Icon, Avatar, Spinner, Sheet, HrStat, toast, haptic, confirmAction, reportContent, SUPABASE_URL, SUPABASE_KEY, uploadGroupImage, signGroupImage, deleteGroupImage, timeAgo, fmtTime, hrInline, asUuidOrNull, SharedPostLink, NAV_CLEARANCE, SHOW_WORKOUT_KCAL, safeMediaSrc, KB_SAFE_INSET, RADIUS } from "../App.jsx";
 
 export default function GroupDetail({ g, members, notMembers, currentUserId, store, setStore, C, token, onBack, onUpdateMembers, onLeave }) {
   const [tab, setTab] = useState("feed");
@@ -319,7 +319,7 @@ export default function GroupDetail({ g, members, notMembers, currentUserId, sto
                                   <div style={{ fontSize:10, color:C.sub, letterSpacing:1 }}>VOL</div>
                                 </div>
                               )}
-                              {post.workout.hrSummary?.kcal > 0 && (
+                              {SHOW_WORKOUT_KCAL && post.workout.hrSummary?.kcal > 0 && (
                                 <div data-kcal style={{ textAlign:"right" }}>
                                   <div style={{ fontSize:12, fontWeight:800, color:C.text, fontFamily:MONO }}>{post.workout.hrSummary.kcal}</div>
                                   <div style={{ fontSize:10, color:C.sub, letterSpacing:1 }}>KCAL</div>

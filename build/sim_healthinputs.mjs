@@ -123,8 +123,10 @@ const NOW = new Date(2026, 6, 22, 9, 30, 0);      // 09:30, awake, watch synced
   const out = await readRecoveryFrom(fakeHealth({ respiratoryRate: resp,
     heartRateVariability: hrvNight(NOW, 0, 55), sleep: sleepNight(at(NOW, 1, 23), 8) }), NOW);
   console.log(`  respiratory rate: reported ${out.resp} against baseline ${out.respBaseline} (month-old spike was 21)`);
-  check("a month-old spike is not reported as last night", out.resp < 16, String(out.resp));
-  check("...and the baseline is the normal value", out.respBaseline === 14, String(out.respBaseline));
+  // Nothing was recorded LAST night (newest is 2 nights ago), so nothing is reported at all — the
+  // Dec 10 rule: a stale reading says nothing about today (Mo's "wrist temperature elevated").
+  check("a month-old spike is not reported as last night", out.resp == null, String(out.resp));
+  check("...and with no reading last night there is no baseline comparison either", out.respBaseline == null, String(out.respBaseline));
 
   // ...and a REAL spike last night must still be reported, or the fix has just muted the feature.
   const resp2 = [...resp, q(at(NOW, 0, 3), 21)];

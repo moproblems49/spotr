@@ -1,4 +1,4 @@
-// v178091717130
+// v178091717131
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -135,6 +135,11 @@ export const SUPABASE_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
 // The env read exists so pw_captcha can build a dist with a test key; the published bundle takes
 // the literal fallback. Guarded because the sim harness's esbuild bundle has no import.meta.env.
 export const CAPTCHA_SITE_KEY = (import.meta.env && import.meta.env.VITE_CAPTCHA_SITE_KEY) || "";
+// WORKOUT CALORIES ARE HIDDEN (Mo, Dec 10). They come from the watch's passive active-energy log
+// for the session window, which badly undercounts lifting when no workout was started ON the watch:
+// a 99-minute leg day at an average heart rate of 117 read 83 kcal. A number that wrong is worse
+// than none. Still READ and stored (hrSummary.kcal) so it can come back if a better source exists.
+export const SHOW_WORKOUT_KCAL = false;
 export const NAV_CLEARANCE = "calc(86px + env(safe-area-inset-bottom))"; // bottom-padding so scrollable content clears the floating bottom nav overlay
 // ── Auth callback fragment ────────────────────────────────────────────────────
 // OAuth callbacks and password-recovery links both land with the tokens in the URL FRAGMENT
@@ -9278,7 +9283,7 @@ export function HrStat({ hr, C, size = 14, align = "center" }) {
 // The same fact as an inline run-on, for the rows that read "12m · 5 sets · 3,850 lbs · …".
 export function hrInline(hr) {
   if (!hr?.avg) return "";
-  return ` · ♥ ${hr.avg} avg${hr.peak ? ` · ${hr.peak} peak` : ""}${hr.kcal ? ` · ${hr.kcal} kcal` : ""}`;
+  return ` · ♥ ${hr.avg} avg${hr.peak ? ` · ${hr.peak} peak` : ""}${SHOW_WORKOUT_KCAL && hr.kcal ? ` · ${hr.kcal} kcal` : ""}`;
 }
 
 export function PRTag({ C, size = 9 }) {
@@ -9625,7 +9630,7 @@ export const PostCard = memo(function PostCard({ post, store, currentUserId, onK
                       synced it (a moment after finish, or on the next backfill pass), so an older
                       post's snapshot, taken before that sync, simply has nothing to show here. */}
                   {/* Watch-measured active calories for the session, when there are any. */}
-                  {post.workout.hrSummary?.kcal > 0 && (
+                  {SHOW_WORKOUT_KCAL && post.workout.hrSummary?.kcal > 0 && (
                     <div data-kcal style={{ textAlign:"center" }}>
                       <div style={{ fontSize:12, fontWeight:800, color:C.text, fontFamily:MONO, fontVariantNumeric:"tabular-nums" }}>{post.workout.hrSummary.kcal}</div>
                       <div style={{ fontSize:10, color:C.sub, letterSpacing:0.8, marginTop:1 }}>KCAL</div>

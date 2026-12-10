@@ -1600,19 +1600,25 @@ async function readRecoveryFrom(H, now) {
   // them as early-warning). Report last night vs a 30-day median so it's personal, not absolute.
   try {
     const sigStartIso = new Date(now.getTime() - 1000 * 60 * 60 * 24 * 30).toISOString();
-    const lastNightMs = now.getTime() - 1000 * 60 * 60 * 20;
+    const lastNightMs = now.getTime() - 1000 * 60 * 60 * 24;
     for (const [dt, key] of [["respiratoryRate", "resp"], ["appleSleepingWristTemperature", "wristTemp"]]) {
       const rr = await H.readSamples({ dataType: dt, startDate: sigStartIso, endDate: endIso, limit: 1000 });
-      const rows = ((rr && rr.samples) || []).map(s => ({ v: parseFloat(s.value), t: s.startDate ? new Date(s.startDate).getTime() : null })).filter(s => !isNaN(s.v) && s.t);
+      // Dated by when the reading ENDS: a sleeping wrist temperature is stamped from bedtime, so
+      // read at 10pm its START is ~23h old and fell outside a 20h window even when it was last night.
+      const rows = ((rr && rr.samples) || []).map(s => ({ v: parseFloat(s.value), t: (s.endDate || s.startDate) ? new Date(s.endDate || s.startDate).getTime() : null })).filter(s => !isNaN(s.v) && s.t);
       if (!rows.length) continue;
       const recent = rows.filter(s => s.t >= lastNightMs);
+      // ★ NO READING LAST NIGHT MEANS NOTHING TO REPORT (Mo, Dec 10: "wrist temperature elevated"
+      // two days after the watch last measured it — wrist temp needs Sleep Focus on). This used to
+      // fall back to the newest reading of the last 30 days, so one elevated night kept the flag up
+      // for as long as nothing newer arrived. A stale reading says nothing about today.
+      if (!recent.length) continue;
       // `rows[rows.length - 1]` was the OLDEST sample, not the newest — the plugin returns
       // newest-first. So on any night the watch wasn't worn, "last night" became a reading up to
       // 30 days old: an illness a month ago kept firing "breathing rate up (21 vs 14/min) — your
       // body may be fighting something" every day since. Sort explicitly rather than trusting
       // order, since this is the second place that assumption has bitten.
-      const newest = rows.reduce((a, b) => (b.t > a.t ? b : a), rows[0]);
-      const latest = recent.length ? recent.reduce((a, b) => a + b.v, 0) / recent.length : newest.v;
+      const latest = recent.reduce((a, b) => a + b.v, 0) / recent.length;
       const base = median(rows.map(s => s.v));
       out[key] = Math.round(latest * 10) / 10;
       out[key + "Baseline"] = base != null ? Math.round(base * 10) / 10 : null;
