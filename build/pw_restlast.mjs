@@ -76,6 +76,46 @@ check("and Finish is tappable, not covered", fin === "ok", fin);
   check("[skipped set] the final set of the final exercise opens minimized", full === 0 && mini === 1, `full=${full} mini=${mini}`);
   await p2.close();
 }
+// ── With a LONG workout and the bar up: "+ Add Exercise" can still be scrolled clear of the bar,
+// and the bar's own Skip ends the rest (audit, Dec 10: the bar covered the last row at max scroll,
+// and ending rest early took Expand then Skip). ──
+{
+  const LONG = { dayName: "Push", unit: "lbs", startedAt: Date.now() - 6e5, exercises:
+    ["Barbell Bench Press","Incline Dumbbell Press","Dumbbell Fly","Lateral Raise","Triceps Pushdown","Overhead Press"]
+      .map((name, i) => ({ id: "x" + i, name, reps: "8-12", sets: [S(false), S(false), S(false)] })) };
+  const p3 = await b.newPage({ viewport: { width: 402, height: 874 } });
+  await p3.addInitScript(([me, sess]) => {
+    if (sessionStorage.getItem("s")) return; sessionStorage.setItem("s", "1");
+    localStorage.setItem("seshd_v1", JSON.stringify({ currentUserId: me, theme: "dark", unit: "lbs", programs: [], history: {}, workoutDates: {}, prEvents: [], bodyLog: [], posts: [], prs: {}, groups: [], users: [] }));
+    localStorage.setItem("seshd_session", JSON.stringify({ access_token: "t", user: { id: me } }));
+    localStorage.setItem("seshd_onboarded", "1"); localStorage.setItem("seshd_custom_merge_v1", "1");
+    localStorage.setItem("seshd_active_session", JSON.stringify(sess)); localStorage.setItem("seshd_wstart", String(Date.now() - 6e5));
+  }, [ME, LONG]);
+  await p3.route("**/auth/v1/**", r => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ access_token: "t", user: { id: ME } }) }));
+  await p3.route("**/rest/v1/**", r => r.fulfill({ status: 200, contentType: "application/json",
+    body: /profiles\?/.test(r.request().url()) ? JSON.stringify([{ id: ME, username: "momo", theme: "dark", seen_onboarding: true }]) : "[]" }));
+  await p3.goto("http://127.0.0.1:8199/", { waitUntil: "domcontentloaded" });
+  await p3.waitForTimeout(2600);
+  await p3.evaluate(() => document.querySelector('[role="checkbox"][aria-checked="false"]')?.click());
+  await p3.waitForTimeout(600);
+  check("[control] long workout: the bar is up", (await p3.getByLabel("Expand rest timer").count()) === 1);
+  const hit = await p3.evaluate(async () => {
+    const btn = [...document.querySelectorAll("button")].find(x => /add exercise/i.test(x.textContent || ""));
+    if (!btn) return "no add-exercise button";
+    let sc = btn.parentElement; while (sc && !(sc.scrollHeight > sc.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(sc).overflowY))) sc = sc.parentElement;
+    if (!sc) return "no scroller";
+    sc.scrollTop = sc.scrollHeight; await new Promise(r => setTimeout(r, 700));
+    sc.scrollTop = sc.scrollHeight; await new Promise(r => setTimeout(r, 400));
+    const r = btn.getBoundingClientRect(); const el = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    return btn.contains(el) ? "ok" : "covered by " + (el?.outerHTML || "").slice(0, 70);
+  });
+  check("+ Add Exercise can be scrolled clear of the rest bar", hit === "ok", hit);
+  const hasSkip = (await p3.getByLabel("Skip rest").count()) === 1;
+  check("the rest bar has a Skip button", hasSkip);
+  if (hasSkip) { await p3.getByLabel("Skip rest").click({ force: true }); await p3.waitForTimeout(400); }
+  check("the bar's Skip ends the rest", hasSkip && (await p3.getByLabel("Expand rest timer").count()) === 0 && (await p3.getByRole("button", { name: "Minimize" }).count()) === 0);
+  await p3.close();
+}
 await b.close();
 console.log(fails ? `FAIL ${fails}` : "ALL PASS");
 process.exit(fails ? 1 : 0);

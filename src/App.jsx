@@ -1,4 +1,4 @@
-// v178091717129
+// v178091717130
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -533,8 +533,11 @@ const sb = (() => {
         // A POST byte-identical to one already queued adds nothing (an upsert replayed twice is
         // the same write), so it is dropped — otherwise every offline workout re-queues the whole
         // PR map and the 200-entry cap starts evicting unrelated writes.
-        if (method === "POST" && q.some(item => item.path === path && item.method === "POST" && item.body === (opts.body || null))) return null;
-        const filtered = method === "POST" ? q.slice()
+        // ...but the newer copy must REPLACE the older one at the END, not be dropped: dropping it
+        // kept the queue's ORDER from before any write queued in between, so POST 200, DELETE,
+        // POST 200 replayed as "200 then delete" and the server ended with no PR (audit, Dec 10).
+        const sameBody = item => item.path === path && item.method === "POST" && item.body === (opts.body || null);
+        const filtered = method === "POST" ? q.filter(item => !sameBody(item))
           : q.filter(item => !(item.path === path && item.method === method));
         filtered.push({ path, method, body: opts.body || null, headers_extra: opts.headers_extra || null, ts: Date.now() });
         writeQueue(filtered);
@@ -13417,13 +13420,20 @@ function WorkoutTracker({ store, setStore, onShareWorkout, onSaveWorkout, onSave
             })} aria-label={rest.running ? "Pause" : "Resume"} style={{ padding:"7px 12px", borderRadius:9, background:"#fff", border:"none", color:"#0d0d10", fontSize:12, fontWeight:700, cursor:"pointer", fontFamily:F, flexShrink:0 }}>
               {rest.running ? "Pause" : "Resume"}
             </button>
+            {/* SKIP ON THE BAR (audit, Dec 10). Every set now opens the timer minimized, so the bar is
+                the normal state; without this, ending rest early took Expand then Skip. Same action
+                as the full timer's Skip. */}
+            <button onClick={() => { clearInterval(rtRef.current); setRest(null); try { navigator.vibrate(20); } catch {} }} aria-label="Skip rest" style={{ padding:"7px 10px", borderRadius:9, background:"rgba(255,255,255,0.10)", border:"1px solid rgba(255,255,255,0.18)", color:"#fff", fontSize:12, fontWeight:700, cursor:"pointer", fontFamily:F, flexShrink:0 }}>Skip</button>
             <button onClick={() => setRest(p => p ? ({ ...p, minimized:false }) : p)} aria-label="Expand rest timer" style={{ padding:"7px 10px", borderRadius:9, background:"rgba(255,255,255,0.10)", border:"1px solid rgba(255,255,255,0.18)", color:"rgba(255,255,255,0.85)", fontSize:12, fontWeight:700, cursor:"pointer", fontFamily:F, flexShrink:0 }}>⤢</button>
           </div>
         , document.body)}
 
         {/* Exercises */}
 
-        <div onScroll={onExerciseScroll} style={{ overflowY:"auto", flex:1, paddingBottom:NAV_CLEARANCE }}>
+        {/* THE REST BAR FLOATS 92px ABOVE THE BOTTOM, so while it is up the list needs room to scroll
+            its last row (+ Add Exercise) clear of it — NAV_CLEARANCE alone left that row under the
+            bar at max scroll (audit, Dec 10). The bar is the default after every set now. */}
+        <div onScroll={onExerciseScroll} style={{ overflowY:"auto", flex:1, paddingBottom: rest && rest.minimized && !focusedSet ? "calc(156px + env(safe-area-inset-bottom))" : NAV_CLEARANCE }}>
           {session.exercises.map((ex, ei) => {
             const exInfo = getExEntry(ex.name);
             const rowKey = ex.id || ei;

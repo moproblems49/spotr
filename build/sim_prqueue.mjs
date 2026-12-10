@@ -53,5 +53,20 @@ check("reconnect replays both queued PR writes", r.flushed === 2 && Q().length =
 check("they replay in order (230 last, so it wins)",
   sent.length === 2 && /"weight_lbs":230/.test(sent[1].body), JSON.stringify(sent.map(s => s.body)));
 
+// ── ORDER: a repeat must move to the END, or a write queued in between replays last. ──
+// Audit, Dec 10: POST 200, DELETE, POST 200 offline replayed "200 then DELETE" and the server
+// ended with no PR (the undo-finish-then-finish-again shape); 200, 180, 200 ended at 180.
+async function replay(steps) {
+  localStorage.removeItem("seshd_write_queue"); online = false; sent.length = 0;
+  for (const st of steps) {
+    if (st === "DEL") await sb.queueWrite("personal_records?user_id=eq.u1&exercise_name=eq.Bench%20Press", { method: "DELETE" }, "tok");
+    else await sb.queueWrite(...PR(st), "tok");
+  }
+  online = true; await sb.flushWriteQueue("tok");
+  const last = sent[sent.length - 1];
+  return last ? (last.method === "DELETE" ? "DEL" : JSON.parse(last.body).weight_lbs) : null;
+}
+check("POST 200, DELETE, POST 200 offline ends on the 200, not the delete", (await replay([200, "DEL", 200])) === 200);
+check("200, 180, 200 offline ends on 200", (await replay([200, 180, 200])) === 200);
 console.log(fails ? `FAIL all (${fails})` : "PASS all");
 process.exit(fails ? 1 : 0);
