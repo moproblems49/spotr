@@ -579,7 +579,11 @@ function computeBodyBattery(store) {
       if (inWorkout) continue;
       const c = restfulHourRecharge(store, t, todayKey);
       if (c > 0) {
-        if (isNapHour(store, t, todayKey)) {
+        // Only on a day with a TRUSTED sleep window. With an estimated wake the two models already
+        // start their day at different hours (a steps-pulled anchor vs 07:00), and the old
+        // morning-charge ceiling was what hid that; lifting it for naps let the gap reach 9 points
+        // (audit, Dec 10). On those days a nap still counts, capped like rest.
+        if (trusted_ && isNapHour(store, t, todayKey)) {
           // A nap may go above the morning charge (see isNapHour), never above 100.
           const applied = Math.min(c, 100 - lvl);
           if (applied > 0) { lvl += applied; napRecharge += applied; }
@@ -954,12 +958,11 @@ function computeBodyBatteryTimeline(store) {
     for (let h = 0; h < hoursElapsed; h++) {
       const hourStart = wakeTime.getTime() + h * 36e5;
       const ts = Math.min(hourStart + 36e5, now.getTime());
-      // Ceiling: the wake-time charge for an ordinary hour — rest can give back what the day took,
-      // never more — but never BELOW where a nap already put you (max with the current level, or
-      // the hour after a nap would snap back down). A napped hour may go to 100, and is drawn in
-      // the sleep colour ("nap" phase; the renderer treats it like the overnight recharge).
+      // A napped hour (on a day with a trusted sleep window) may credit up to 100 and is drawn in
+      // the sleep colour ("nap" phase; the renderer treats it like the overnight recharge). Any
+      // other hour may only credit up to the wake-time charge.
       const nap = !sessions.some(x => Math.min(x.endMs, hourStart + 36e5) > Math.max(x.startMs, hourStart))
-        && isNapHour(store, hourStart, keyOf(now));
+        && !!realWindow && isNapHour(store, hourStart, keyOf(now));   // trusted day only — see the headline walk
       // Same order as the headline walk: take the hour's drain first, then credit what there is
       // room for. A still hour above the morning charge earns nothing (so the level drains), where
       // a ceiling of max(charge0, level) let the credit cancel the drain and held a post-nap level

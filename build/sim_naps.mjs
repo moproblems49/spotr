@@ -142,5 +142,20 @@ check("5. yesterday's nap credits nothing today", yday.level === base.level, `${
   check("8g. chart and headline agree after a nap above the morning charge", Math.abs(sec.level - head) <= 1, JSON.stringify({ chart: sec.level, head }));
   NOW.setTime(keep);
 }
+// ── 9. With NO trusted sleep window (estimated wake), a nap still counts but stays capped at the
+// morning charge: the two models start that day at different hours, and lifting the cap let them
+// drift 9 points apart (audit, Dec 10). ──
+{
+  const keep = NOW.getTime(); NOW.setTime(at(22, 15, 30));
+  const quiet = {}; for (let h = 5; h <= 15; h++) quiet[h] = { steps: 30, kcal: 5 };
+  const day = { history: {}, recovery: { recoveryScore: 0.05, sleepHours: 6,
+      naps: [{ start: iso(at(22, 8, 45)), end: iso(at(22, 10, 45)), minutes: 120 }] },
+    activity: { date: TODAY, steps: 2946, activeKcal: 311 }, activityHourly: quiet, activityHourlyDate: TODAY };
+  const bb = computeBodyBattery(day);
+  check("9a. no trusted window: the nap never lifts you above the morning charge", bb.level <= bb.charge0 && !bb.napRecharge, JSON.stringify(bb));
+  const tl = computeBodyBatteryTimeline(day); const pts = Array.isArray(tl) ? tl : (tl.points || []);
+  check("9b. ...and the chart does not either", pts.filter(p => p.ts >= at(22, 7)).every(p => p.level <= bb.charge0), JSON.stringify(pts.map(p => p.level)));
+  NOW.setTime(keep);
+}
 console.log(fails ? `FAIL all (${fails})` : "PASS all");
 process.exit(fails ? 1 : 0);
