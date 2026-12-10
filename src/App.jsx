@@ -1,4 +1,4 @@
-// v178091717131
+// v178091717132
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -3777,6 +3777,7 @@ function MuscleHeatmap({ store, setStore, currentUserId, token, unit = "lbs", C 
                 if (bb.activityDrain) parts.push(`−${bb.activityDrain} activity`);
                 if (bb.baselineDrain) parts.push(`−${bb.baselineDrain} today`);
                 if (bb.restRecharge) parts.push(`+${bb.restRecharge} rest`);
+                if (bb.napRecharge) parts.push(`+${bb.napRecharge} nap`);
                 return (
                   <div onClick={() => setShowBatteryDetail(true)} style={{ margin:"2px 16px 10px", padding:"12px 14px", background:C.surface, border:`1px solid ${C.border}`, borderRadius:14, cursor:"pointer" }}>
                     <div style={{ display:"flex", justifyContent:"space-between", alignItems:"baseline", marginBottom:7 }}>
@@ -3824,7 +3825,15 @@ function MuscleHeatmap({ store, setStore, currentUserId, token, unit = "lbs", C 
                   bb.activityDrain ? { label: "Activity drain", value: `−${bb.activityDrain}`, detail: "Steps and active energy" } : null,
                   // Shown whenever it's non-zero so a rising line has a visible cause — otherwise
                   // the number going UP mid-afternoon looks like a glitch.
-                  bb.restRecharge ? { label: "Rest recovery", value: `+${bb.restRecharge}`, detail: (store.recovery?.naps || []).some(n => n?.end && dateKeyOf(Date.parse(n.end)) === dateKeyOf(Date.now())) ? "Naps and hours you were still" : "Hours you were genuinely still" } : null,
+                  bb.restRecharge ? { label: "Rest recovery", value: `+${bb.restRecharge}`, detail: "Hours you were genuinely still" } : null,
+                  // Its own box (Mo, Dec 10): a nap is sleep, not rest, and it can lift you above
+                  // your morning charge, so folding it into "Rest recovery" hid where the points came
+                  // from. The detail is how long you actually slept today, from Apple Health.
+                  bb.napRecharge ? { label: "Nap", value: `+${bb.napRecharge}`, detail: (() => {
+                    const mins = (store.recovery?.naps || []).filter(n => n?.end && dateKeyOf(Date.parse(n.end)) === dateKeyOf(Date.now()))
+                      .reduce((t, n) => t + (Number(n.minutes) || 0), 0);
+                    return mins ? `${[mins >= 60 ? `${Math.floor(mins / 60)}h` : "", mins % 60 ? `${mins % 60}m` : ""].filter(Boolean).join(" ")} asleep today` : "Sleep after you woke";
+                  })() } : null,
                   // Deep sleep drives the recharge, so show the input — same argument as steps.
                   (rec?.sleepDeepMin != null) ? { label: "Deep sleep",
                     value: `${Math.floor(rec.sleepDeepMin / 60)}h ${rec.sleepDeepMin % 60}m`,
@@ -5709,13 +5718,14 @@ function BodyBatteryChart({ store, fill, C }) {
   const drawSegs = segs.filter(s => s.pts.length >= 2).map((s, i) => {
     const line = ptStr(s.pts);
     const area = `${line} L ${xAt(s.pts[s.pts.length - 1].ts).toFixed(1)} ${H} L ${xAt(s.pts[0].ts).toFixed(1)} ${H} Z`;
-    return { key: i, line, area, recharge: s.phase === "recharge" };
+    // A nap is sleep, so it is drawn in the same green as the overnight recharge (Mo, Dec 10).
+    return { key: i, line, area, recharge: s.phase === "recharge" || s.phase === "nap" };
   });
   const fmtHour = h => h === 0 ? "12a" : h < 12 ? `${h}a` : h === 12 ? "12p" : `${h - 12}p`;
   const GREEN = "#4ade80";
   // Garmin-style clock axis: a dot at every hour (local-clock aligned), a bigger dot + label
   // every 3 hours, and dots turn GREEN across the sleep stretch so the night reads at a glance.
-  const rechargeRanges = segs.filter(s => s.phase === "recharge" && s.pts.length >= 2).map(s => [s.pts[0].ts, s.pts[s.pts.length - 1].ts]);
+  const rechargeRanges = segs.filter(s => (s.phase === "recharge" || s.phase === "nap") && s.pts.length >= 2).map(s => [s.pts[0].ts, s.pts[s.pts.length - 1].ts]);
   const _d0 = new Date(tStart); _d0.setMinutes(0, 0, 0);
   let _t0 = _d0.getTime(); if (_t0 < tStart) _t0 += 36e5;
   const hourDots = [];

@@ -128,24 +128,38 @@ function napHourCredit(store, hourStartMs, todayKey) {
   return NAP_RECHARGE_PER_H * Math.min(1, asleepMs / 36e5);
 }
 
-function restfulHourRecharge(store, hourStartMs, todayKey) {
-  // The resting credit needs fresh buckets (without them, still and no-data look the same); the
-  // nap credit does not. An hour you slept in REPLACES the resting credit rather than adding to it.
-  // Both the headline walk and the 24h chart get naps from here (the chart also calls
-  // napHourCredit directly on its no-bucket path), so they agree about naps by construction.
-  const nap = napHourCredit(store, hourStartMs, todayKey);
-  if (store?.activityHourlyDate !== todayKey) return nap;
+// The resting credit alone: needs fresh buckets, because without them "still" and "no data" look
+// the same.
+function restHourCredit(store, hourStartMs, todayKey) {
+  if (store?.activityHourlyDate !== todayKey) return 0;
   const hourly = store.activityHourly;
-  if (!hourly) return nap;
+  if (!hourly) return 0;
   const anyData = Object.values(hourly).some(a => a && (a.steps || a.kcal));
-  if (!anyData) return nap;
+  if (!anyData) return 0;
   const d = new Date(hourStartMs);
   if (dateKeyOf(d) !== todayKey) return 0;   // buckets are hour-of-day for TODAY only
   const a = hourly[d.getHours()];
   const steps = a?.steps || 0, kcal = a?.kcal || 0;
-  const rest = (steps > REST_STEPS_PER_H || kcal > REST_KCAL_PER_H) ? 0 : REST_RECHARGE_PER_H;
-  return Math.max(rest, nap);
+  return (steps > REST_STEPS_PER_H || kcal > REST_KCAL_PER_H) ? 0 : REST_RECHARGE_PER_H;
 }
+
+// An hour you slept in REPLACES the resting credit rather than adding to it. Both the headline
+// walk and the 24h chart get naps through napHourCredit (the chart's no-bucket path calls it
+// directly), so they agree about naps by construction.
+function restfulHourRecharge(store, hourStartMs, todayKey) {
+  return Math.max(restHourCredit(store, hourStartMs, todayKey), napHourCredit(store, hourStartMs, todayKey));
+}
+
+// ★ A NAP MAY LIFT YOU ABOVE YOUR MORNING CHARGE; SITTING STILL MAY NOT (Mo, Dec 10). The ceiling
+// "rest can give back what the day took, never more" is right for still hours and wrong for sleep:
+// Mo woke at 57 after a short restless night, napped two hours, and the nap stopped counting the
+// moment it got him back to 57 — the last 1.5 hours were thrown away. A nap is extra sleep, not
+// recovered rest, so a napped hour (credit >= NAP_HOUR_MIN_CREDIT, ~15 asleep minutes) is capped
+// at 100 instead of the morning charge. Shared by the headline and the chart.
+const NAP_HOUR_MIN_CREDIT = 2;
+const isNapHour = (store, hourStartMs, todayKey) =>
+  napHourCredit(store, hourStartMs, todayKey) >= NAP_HOUR_MIN_CREDIT
+  && napHourCredit(store, hourStartMs, todayKey) >= restHourCredit(store, hourStartMs, todayKey);
 
 
 // A HARD CEILING MAKES THE TOP OF THE SCALE FLAT, AND A FLAT SCALE STOPS SAYING ANYTHING.
@@ -526,7 +540,7 @@ function computeBodyBattery(store) {
   // The hour a session overlaps is NOT a rest hour, however still the phone was — a lifter's phone
   // sits in a locker recording ~0 steps for exactly that hour. And only COMPLETED hours count, or
   // the number ticks up the instant a new hour begins.
-  let restRecharge = 0;
+  let restRecharge = 0, napRecharge = 0;
   {
     const spanH = Math.max(1, (now.getTime() - wakeMs) / 36e5);
     const actPerHour = activityDrain / spanH;
@@ -565,21 +579,28 @@ function computeBodyBattery(store) {
       if (inWorkout) continue;
       const c = restfulHourRecharge(store, t, todayKey);
       if (c > 0) {
-        const applied = Math.min(c, charge0 - lvl);
-        if (applied > 0) { lvl += applied; restRecharge += applied; }
+        if (isNapHour(store, t, todayKey)) {
+          // A nap may go above the morning charge (see isNapHour), never above 100.
+          const applied = Math.min(c, 100 - lvl);
+          if (applied > 0) { lvl += applied; napRecharge += applied; }
+        } else {
+          const applied = Math.min(c, Math.max(0, charge0 - lvl));
+          if (applied > 0) { lvl += applied; restRecharge += applied; }
+        }
       }
     }
   }
   const spent = charge0 - baselineDrain - workoutDrain - activityDrain;
   restRecharge = Math.round(Math.max(0, Math.min(restRecharge, charge0 - spent)));
-  const level = Math.max(5, Math.min(100, spent + restRecharge));
+  napRecharge = Math.round(Math.max(0, Math.min(napRecharge, 100 - spent - restRecharge)));
+  const level = Math.max(5, Math.min(100, spent + restRecharge + napRecharge));
   // THE CARD PRINTS THESE TERMS, SO THEY MUST ADD UP TO THE NUMBER BESIDE THEM. `level` is
   // floored at 5 but the parts were not, so on a genuinely terrible day the line read
   // "Woke at 49 · −24 training · −18 activity · −13 today" — which sums to −6 — under a headline
   // of 5. The floor is a real modelling decision (a battery doesn't go negative), so the honest
   // fix is to absorb it into the largest drain rather than leave the arithmetic broken.
   // sim_bbcliff checks this reconciliation on one gentle fixture, which never reaches the floor.
-  let shortfall = level - (spent + restRecharge);
+  let shortfall = level - (spent + restRecharge + napRecharge);
   if (shortfall > 0) {
     for (const k of ["activityDrain", "workoutDrain", "baselineDrain"]) {
       if (shortfall <= 0) break;
@@ -588,7 +609,7 @@ function computeBodyBattery(store) {
       shortfall -= cut;
     }
   }
-  return { level, charge0, baselineDrain, workoutDrain, activityDrain, restRecharge, hasRecovery, hasActivity };
+  return { level, charge0, baselineDrain, workoutDrain, activityDrain, restRecharge, napRecharge, hasRecovery, hasActivity };
 }
 
 
@@ -819,7 +840,11 @@ function computeBodyBatteryTimeline(store) {
   // Per-hour drain shared by yesterday's and today's drain segments. `useActivity` only for
   // today's hours — hourlyActivity is TODAY'S per-hour steps/kcal, keyed by hour-of-day, so
   // applying it to yesterday's same-numbered hours would double today's movement into yesterday.
+  // The recharge credit the LAST drainForHour call folded in, so phase D can cap it exactly the way
+  // the headline walk does (see there).
+  let hourCredit = 0;
   const drainForHour = (hourStart, hourEnd, useActivity) => {
+    hourCredit = 0;
     let drain = 0.9 * ((hourEnd - hourStart) / 36e5);
     for (const s of sessions) {
       const overlapMs = Math.max(0, Math.min(s.endMs, hourEnd) - Math.max(s.startMs, hourStart));
@@ -848,7 +873,7 @@ function computeBodyBatteryTimeline(store) {
       // evidence of rest. The curve credited it anyway, so every workout hour was 2 points cheaper
       // on the chart than in the number — 8 points across a 4h session.
       const inWorkout = sessions.some(x => Math.min(x.endMs, hourEnd) > Math.max(x.startMs, hourStart));
-      if (!inWorkout) drain -= restfulHourRecharge(store, hourStart, keyOf(now));
+      if (!inWorkout) { const c = restfulHourRecharge(store, hourStart, keyOf(now)); drain -= c; hourCredit += c; }
     } else if (useActivity && staleDayDrainPerHour > 0) {
       // Stale/absent buckets, but today's daily totals are real — see staleDayDrainPerHour.
       // ★ CLAMP TO EXACTLY THE WINDOW `elapsedH` MEASURES, so the spread sums to the headline's
@@ -868,7 +893,7 @@ function computeBodyBatteryTimeline(store) {
     // in step when the step data is stale or missing.
     if (useActivity && !(hourlyUsable && keyOf(new Date(hourStart)) === keyOf(now))
         && !sessions.some(x => Math.min(x.endMs, hourEnd) > Math.max(x.startMs, hourStart))) {
-      drain -= napHourCredit(store, hourStart, keyOf(now));
+      const c = napHourCredit(store, hourStart, keyOf(now)); drain -= c; hourCredit += c;
     }
     return drain;
   };
@@ -929,9 +954,21 @@ function computeBodyBatteryTimeline(store) {
     for (let h = 0; h < hoursElapsed; h++) {
       const hourStart = wakeTime.getTime() + h * 36e5;
       const ts = Math.min(hourStart + 36e5, now.getTime());
-      // Ceiling is the wake-time charge — rest can give back what the day took, never more.
-      level = Math.max(5, Math.min(bb.charge0, level - drainForHour(hourStart, ts, true)));
-      pushPt(ts, level, "drain");
+      // Ceiling: the wake-time charge for an ordinary hour — rest can give back what the day took,
+      // never more — but never BELOW where a nap already put you (max with the current level, or
+      // the hour after a nap would snap back down). A napped hour may go to 100, and is drawn in
+      // the sleep colour ("nap" phase; the renderer treats it like the overnight recharge).
+      const nap = !sessions.some(x => Math.min(x.endMs, hourStart + 36e5) > Math.max(x.startMs, hourStart))
+        && isNapHour(store, hourStart, keyOf(now));
+      // Same order as the headline walk: take the hour's drain first, then credit what there is
+      // room for. A still hour above the morning charge earns nothing (so the level drains), where
+      // a ceiling of max(charge0, level) let the credit cancel the drain and held a post-nap level
+      // flat for the rest of the day — 4 points above the headline (sim_naps 8g).
+      const d = drainForHour(hourStart, ts, true);
+      const credit = hourCredit, before = level - (d + credit);
+      const room = nap ? 100 - before : Math.max(0, bb.charge0 - before);
+      level = Math.max(5, Math.min(100, before + Math.min(credit, Math.max(0, room))));
+      pushPt(ts, level, nap ? "nap" : "drain");
     }
   }
 
@@ -1630,4 +1667,4 @@ async function readRecoveryFrom(H, now) {
 }
 
 
-export { napBlocks, napHourCredit, NAP_RECHARGE_PER_H, NAP_MIN_MIN, wholeDayActivityRaw, ACTIVITY_KNEE, ANCHOR_SLACK_H, AWAKE_STEPS_PER_H, HOUR_KNEE, MAX_ANCHOR_SPAN_H, MAX_SLEEP_SPAN_H, MIN_BASELINE_PERIODS, MIN_MAIN_SLEEP_H, NIGHT_SHIFT_MS, READY_TO_PUSH, REST_KCAL_PER_H, REST_RECHARGE_PER_H, REST_STEPS_PER_H, SLEEP_GAP_MIN, STALE_HRV_MS, WORKOUT_KNEE, activityRawSinceWake, earliestActiveHourToday, hrvReading, isOvernightSample, isSmallHours, medianOf, newestGroup, nightKeyOf, personalBaseline, pickSleepBlock, pinToLastNight, recoveryScoreFrom, recoveryTimeHours, recoveryVerdict, restfulHourRecharge, sessionDrain, sleepQualityMult, softCap, softCapActivity, softCapHour, softCapWorkout, stageMinutes, trustedSleepWindow, computeBodyBattery, computeBodyBatteryTimeline, readRecoveryFrom };
+export { napBlocks, napHourCredit, restHourCredit, isNapHour, NAP_RECHARGE_PER_H, NAP_MIN_MIN, wholeDayActivityRaw, ACTIVITY_KNEE, ANCHOR_SLACK_H, AWAKE_STEPS_PER_H, HOUR_KNEE, MAX_ANCHOR_SPAN_H, MAX_SLEEP_SPAN_H, MIN_BASELINE_PERIODS, MIN_MAIN_SLEEP_H, NIGHT_SHIFT_MS, READY_TO_PUSH, REST_KCAL_PER_H, REST_RECHARGE_PER_H, REST_STEPS_PER_H, SLEEP_GAP_MIN, STALE_HRV_MS, WORKOUT_KNEE, activityRawSinceWake, earliestActiveHourToday, hrvReading, isOvernightSample, isSmallHours, medianOf, newestGroup, nightKeyOf, personalBaseline, pickSleepBlock, pinToLastNight, recoveryScoreFrom, recoveryTimeHours, recoveryVerdict, restfulHourRecharge, sessionDrain, sleepQualityMult, softCap, softCapActivity, softCapHour, softCapWorkout, stageMinutes, trustedSleepWindow, computeBodyBattery, computeBodyBatteryTimeline, readRecoveryFrom };

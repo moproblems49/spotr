@@ -114,5 +114,33 @@ check("5. yesterday's nap credits nothing today", yday.level === base.level, `${
   const h18 = computeBodyBattery(noSteps(nap)).level; NOW.setTime(keep);
   check("7b. chart and headline agree on a no-steps nap day", p18 && Math.abs(p18.level - h18) <= 1, JSON.stringify({ chart: p18?.level, head: h18 }));
 }
+// ── 8. Mo's day (Dec 10): woke at the morning charge after a short night, napped 8:45-10:45.
+// The nap must lift him ABOVE the morning charge; still hours alone must not. Read at 15:30. ──
+{
+  const keep = NOW.getTime(); NOW.setTime(at(22, 15, 30));
+  const quiet = {}; for (let h = 5; h <= 15; h++) quiet[h] = { steps: 30, kcal: 5 };   // a still day
+  const day = (naps) => ({ history: {},
+    recovery: { recoveryScore: 0.05, sleepHours: 6, sleepStart: iso(at(21, 23, 4)), sleepEnd: iso(at(22, 5)), naps },
+    activity: { date: TODAY, steps: 2946, activeKcal: 311 }, activityHourly: quiet, activityHourlyDate: TODAY });
+  const still = computeBodyBattery(day(undefined));
+  const napped = computeBodyBattery(day([{ start: iso(at(22, 8, 45)), end: iso(at(22, 10, 45)), minutes: 120 }]));
+  console.log("still day", JSON.stringify({ l: still.level, c0: still.charge0, r: still.restRecharge }),
+    "| napped", JSON.stringify({ l: napped.level, c0: napped.charge0, r: napped.restRecharge, n: napped.napRecharge }));
+  check("8a. still hours alone never lift you above the morning charge", still.level <= still.charge0, `${still.level} vs ${still.charge0}`);
+  check("8b. a 2-hour nap lifts you ABOVE the morning charge", napped.level > napped.charge0, `${napped.level} vs ${napped.charge0}`);
+  check("8c. the nap is reported separately from rest", napped.napRecharge > 0, JSON.stringify(napped));
+  check("8d. the parts add up to the number", napped.charge0 - napped.baselineDrain - napped.workoutDrain - napped.activityDrain + napped.restRecharge + napped.napRecharge === napped.level, JSON.stringify(napped));
+  const tl = computeBodyBatteryTimeline(day([{ start: iso(at(22, 8, 45)), end: iso(at(22, 10, 45)), minutes: 120 }]));
+  const pts = Array.isArray(tl) ? tl : (tl.points || []);
+  check("8e. the chart marks the nap hours as a nap (sleep colour)", pts.some(p => p.phase === "nap"), JSON.stringify(pts.map(p => p.phase)));
+  const peak = Math.max(...pts.filter(p => p.ts >= at(22, 5)).map(p => p.level));
+  check("8f. the chart rises above the morning charge too", peak > napped.charge0, `peak ${peak} vs ${napped.charge0}`);
+  const sec = pts.filter(p => p.ts < NOW.getTime()).slice(-1)[0];
+  const k2 = NOW.getTime(); NOW.setTime(sec.ts);
+  const head = computeBodyBattery(day([{ start: iso(at(22, 8, 45)), end: iso(at(22, 10, 45)), minutes: 120 }])).level;
+  NOW.setTime(k2);
+  check("8g. chart and headline agree after a nap above the morning charge", Math.abs(sec.level - head) <= 1, JSON.stringify({ chart: sec.level, head }));
+  NOW.setTime(keep);
+}
 console.log(fails ? `FAIL all (${fails})` : "PASS all");
 process.exit(fails ? 1 : 0);
