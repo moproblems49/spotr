@@ -9,7 +9,7 @@
 //
 // Pure and UI-free: no React, no theme, no DOM. Takes sessions/sets/stores in, returns numbers.
 import { workingDone, dKey, LBS_PER_KG, cvt } from "./core.js";
-import { isLiftExercise } from "./exercises.js";
+import { isLiftExercise, setKindOf } from "./exercises.js";
 
 // Detect exercises where weight is loaded on ONE end of the bar only (T-bar row, landmine
 // variants). For these, the "bar" doesn't add resistance — the user enters total plate
@@ -229,6 +229,27 @@ function sessionWins(session, store, sid, unit = "lbs") {
     // A run's two numbers are MINUTES and DISTANCE, a plank's are load and SECONDS — neither is a
     // weight x reps, so "heavier / more reps than last time" means nothing for them, and the line
     // printed "Treadmill Run 20lbs x 1.5, +5lbs" (Muse). Lifts only, like every other PR path.
+    // ...but they CAN beat last time, on their own terms (Muse, Dec 12: the finish screen dropped
+    // Treadmill/Rowing and Plank entirely). Cardio: further, else longer. A timed hold: longer.
+    // Compared with this lift's own previous session, in the same done-set shape.
+    const kind = setKindOf(ex.name);
+    if (kind === "cardio" || kind === "timed") {
+      const done = (ex.sets || []).filter(st => st.done && st.type !== "warmup")
+        .map(st => ({ w: parseFloat(st.weight) || 0, r: parseFloat(st.reps) || 0 }));
+      if (!done.length) continue;
+      const prev = getLastExerciseSession(store, ex.name, sid);
+      if (!prev) continue;   // a first time is not a win to report (the list drops "first" anyway)
+      const sum = (arr, k) => arr.reduce((t, x) => t + (x[k] || 0), 0);
+      if (kind === "cardio") {
+        const dist = sum(done, "r"), mins = sum(done, "w"), pDist = sum(prev.sets, "r"), pMins = sum(prev.sets, "w");
+        if (dist > pDist && pDist >= 0) out.push({ name: ex.name, kind: "distance", d: dist, m: mins, by: Math.round((dist - pDist) * 100) / 100 });
+        else if (dist === pDist && mins > pMins) out.push({ name: ex.name, kind: "duration", d: dist, m: mins, by: Math.round((mins - pMins) * 10) / 10 });
+      } else {
+        const best = Math.max(...done.map(x => x.r)), pBest = Math.max(0, ...prev.sets.map(x => x.r));
+        if (best > pBest) out.push({ name: ex.name, kind: "hold", s: best, by: best - pBest });
+      }
+      continue;
+    }
     if (!isLiftExercise(ex.name)) continue;
     const now = topSet(ex.sets);
     if (!now || (!now.w && !now.r)) continue;
@@ -247,7 +268,7 @@ function sessionWins(session, store, sid, unit = "lbs") {
     else if (now.w === prevTop.w && now.r > prevTop.r) out.push({ name: ex.name, kind: "reps", w: now.w, r: now.r, by: now.r - prevTop.r });
   }
   // Heavier beats more reps beats first-time; biggest jump first within a kind.
-  const rank = { weight: 0, reps: 1, first: 2 };
+  const rank = { weight: 0, reps: 1, distance: 2, duration: 2, hold: 2, first: 3 };
   return out.sort((a, b) => (rank[a.kind] - rank[b.kind]) || ((b.by || 0) - (a.by || 0)));
 }
 

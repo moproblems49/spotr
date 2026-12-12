@@ -1,4 +1,4 @@
-// v178091717133
+// v178091717134
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -7853,8 +7853,10 @@ function NumberPad({ field, value, hint, unit, isCardio, isTimed, onInput, onSte
   // Reps are whole numbers — but on a CARDIO row the second field is DISTANCE, and 1.2 mi is a real
   // answer. The blank key there turned 1.2 into 12 (Muse, Nov 28).
   const decimalAllowed = field === "weight" || (isCardio && field === "reps");
-  // Reps step by 1; weight by 2.5 (the common micro-plate jump); cardio fields by 1; a hold by 5s.
-  const step = (isTimed && field === "reps") ? 5 : (field === "reps" || isCardio) ? 1 : 2.5;
+  // Reps step by 1; weight by 2.5 (the common micro-plate jump); cardio minutes by 1; cardio
+  // DISTANCE by 0.1 (Muse, Dec 12: a +1.0 mi jump overshoots when adjusting); a hold by 5s.
+  const step = (isTimed && field === "reps") ? 5 : (isCardio && field === "reps") ? 0.1
+    : (field === "reps" || isCardio) ? 1 : 2.5;
   // Closing happens on pointerdown, which unmounts the pad synchronously — so the
   // browser's follow-up click lands on whatever is now under the finger (the bottom
   // tab bar → Profile). Swallow that one ghost click at the document capture level.
@@ -12858,7 +12860,8 @@ function WorkoutTracker({ store, setStore, onShareWorkout, onSaveWorkout, onSave
         session.exercises.forEach(ex => {
           if (!ex.name || !ex.sets.some(s => s.done && s.type !== "warmup")) return;
           const m = (typeof getMuscle === "function" && getMuscle(ex.name)) || resolveMuscle(ex.name);
-          if (m && m !== "Cardio" && m !== "Yoga") set.add(m);
+          // Cardio counts as trained (Muse, Dec 12: a run+plank session listed only Core).
+          if (m) set.add(m);
         });
         return Array.from(set);
       })();
@@ -14161,11 +14164,18 @@ function WorkoutTracker({ store, setStore, onShareWorkout, onSaveWorkout, onSave
                             <div style={{ minWidth:0, flex:1 }}>
                               <span style={{ fontSize:13, color:"#fff", fontWeight:500 }}>{w.name}</span>
                               <div style={{ fontSize:10, fontFamily:MONO, color:"rgba(255,255,255,0.4)", marginTop:1 }}>
-                                {w.w ? `${w.w}${unit} × ${w.r}` : `${w.r} reps`}
+                                {w.kind === "distance" || w.kind === "duration"
+                                  ? `${w.m} min${w.d ? ` · ${w.d} ${unit === "kg" ? "km" : "mi"}` : ""}`
+                                  : w.kind === "hold" ? `${w.s}s hold`
+                                  : w.w ? `${w.w}${unit} × ${w.r}` : `${w.r} reps`}
                               </div>
                             </div>
                             <span style={{ flexShrink:0, fontFamily:MONO, fontSize:14, color:"#fff", fontWeight:700, letterSpacing:-0.3 }}>
-                              {w.kind === "weight" ? `+${w.by}${unit}` : `+${w.by} rep${w.by === 1 ? "" : "s"}`}
+                              {w.kind === "weight" ? `+${w.by}${unit}`
+                                : w.kind === "distance" ? `+${w.by} ${unit === "kg" ? "km" : "mi"}`
+                                : w.kind === "duration" ? `+${w.by} min`
+                                : w.kind === "hold" ? `+${w.by}s`
+                                : `+${w.by} rep${w.by === 1 ? "" : "s"}`}
                             </span>
                           </div>
                         ))}

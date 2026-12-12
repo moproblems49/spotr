@@ -132,8 +132,17 @@ const cw = sessionWins(sess([
   { name: "Plank", sets: [set(0, 60)] },
   { name: "Barbell Bench Press", sets: [set(205, 5)] },
 ]), cStore, null, "lbs");
-check("[cardio] runs, rowing and planks never appear as wins", !cw.some(w => /Treadmill|Rowing|Plank/.test(w.name)), JSON.stringify(cw));
-check("[cardio][control] the lift beside them still does", cw.length === 1 && cw[0].name === "Barbell Bench Press" && cw[0].by === 10, JSON.stringify(cw));
+// Dec 12 (Muse): they DO belong on the list, on their own terms — never as pounds.
+const run = cw.find(w => w.name === "Treadmill Run"), plank = cw.find(w => w.name === "Plank");
+check("[cardio] a run is never a weight/reps win", !cw.some(w => /Treadmill|Plank/.test(w.name) && (w.kind === "weight" || w.kind === "reps")), JSON.stringify(cw));
+check("[cardio] a longer run is a DISTANCE win (+0.3 mi)", run && run.kind === "distance" && run.by === 0.3, JSON.stringify(run));
+check("[cardio] a longer plank is a HOLD win (+15s)", plank && plank.kind === "hold" && plank.by === 15, JSON.stringify(plank));
+check("[cardio][control] the lift beside them still wins on weight", cw[0].name === "Barbell Bench Press" && cw[0].kind === "weight" && cw[0].by === 10, JSON.stringify(cw));
+// Same distance, more minutes: a duration win. Shorter or slower: nothing.
+const sameDist = sessionWins(sess([{ name: "Treadmill Run", sets: [set(18, 1.2)] }]), cStore, null, "lbs");
+check("[cardio] same distance for longer is a DURATION win", sameDist[0]?.kind === "duration" && sameDist[0]?.by === 3, JSON.stringify(sameDist));
+const worseC = sessionWins(sess([{ name: "Treadmill Run", sets: [set(10, 1.0)] }, { name: "Plank", sets: [set(0, 30)] }]), cStore, null, "lbs");
+check("[cardio] a shorter run and a shorter plank are not wins", worseC.length === 0, JSON.stringify(worseC));
 
 console.log(`\n${fails === 0 ? "ALL PASS" : fails + " FAIL(S)"}`);
 process.exit(fails ? 1 : 0);

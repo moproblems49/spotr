@@ -73,6 +73,11 @@ check("[control] the field now reads 1", one === "1", `"${one}"`);
 await reopen(); await press(p, "."); await press(p, "5"); await p.waitForTimeout(300);
 const dot = await p.evaluate(() => (document.querySelectorAll('[data-set-field="reps"]')[0].textContent || "").trim());
 check("a leading . on a field showing 1 gives 1.5, not 0.5", dot === "1.5", `field reads "${dot}"`);
+// 1c. the + stepper on DISTANCE moves 0.1, not 1.0 (Muse, Dec 12: +1 mi per tap overshoots).
+await p.evaluate(() => document.querySelector('button[aria-label="Increase"]')?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })));
+await p.waitForTimeout(300);
+const stepped = await p.evaluate(() => (document.querySelectorAll('[data-set-field="reps"]')[0].textContent || "").trim());
+check("the distance + stepper adds 0.1 (1.5 -> 1.6)", stepped === "1.6", `field reads "${stepped}"`);
 await hide();
 
 // 2. a plank row says sec, and its pad says SECONDS
