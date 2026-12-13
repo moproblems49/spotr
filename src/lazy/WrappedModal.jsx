@@ -6,7 +6,7 @@
 // (exported) because shareSvgCard also has a caller in the exercise-progress share flow.
 import { cvt } from "../engine/core.js";
 import { weeklyMuscleVolume } from "../engine/strength.js";
-import { calcStreak } from "../engine/insights.js";
+import { calcStreak, reconstructPrEvents } from "../engine/insights.js";
 import { APP_STORE_URL, appStoreFooterSVG } from "../engine/sharecard.js";
 import { Icon, DISPLAY, F, MONO, fmtVol, toast, useBodyMapData, shareSvgCard, svgToDataURL, PR_TYPE_LABEL_SHORT, BODY_FUSE } from "../App.jsx";
 
@@ -129,7 +129,9 @@ export default function WrappedModal({ store, C, onClose, onPostToFeed, range })
   // PRs this week: read the actual PR-hit log (recorded the moment each PR was set) rather
   // than guessing from current store.prs — that used to falsely flag any week where a lifter
   // merely matched an old weight max (e.g. a reps/e1RM PR at the same top weight) as a fresh PR.
-  const weekPREvents = (store.prEvents || []).filter(e => {
+  // Rebuilt from history — the one PR definition History, Friends Activity and the Weekly Review
+  // also read — rather than the stored log, which drifts after edits and imports.
+  const weekPREvents = reconstructPrEvents(store.history, Infinity).filter(e => {
     const t = new Date(e.date + "T12:00:00").getTime();
     return t > rangeStart && t <= rangeEnd;
   });

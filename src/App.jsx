@@ -1,4 +1,4 @@
-// v178091717138
+// v178091717139
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -5355,7 +5355,10 @@ function buildCoachContext(store, unit) {
   // PRs set in the last 7 days (dedup to the heaviest per lift), in display units.
   const _weekAgoMs = todayMs - 7 * 864e5 + 1;
   const _prBest = {};
-  for (const e of (store.prEvents || [])) {
+  // From HISTORY, the same reconstruction Friends Activity and History read (prsBySession), not the
+  // stored pr_events log: that log is capped and keeps stale sids, so after an edit or an import the
+  // Review and Friends Activity could name different PRs for the same week.
+  for (const e of reconstructPrEvents(store.history, Infinity)) {
     if (!e.date || new Date(e.date + "T12:00:00").getTime() < _weekAgoMs) continue;
     const w = unit === "lbs" ? e.weightLbs : cvt(e.weightLbs, "lbs", unit);
     if (!_prBest[e.name] || w > _prBest[e.name]) _prBest[e.name] = Math.round(w * 10) / 10;

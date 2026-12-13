@@ -65,5 +65,16 @@ check("[dur] zero/missing -> unknown", fmtWorkoutDuration(0) === null && fmtWork
   const inWk = ctx.recentSessions.filter(r => r.inReviewedWeek).map(r => r.name).sort();
   check("[ctx] sessions are tagged in/out of the reviewed week", JSON.stringify(inWk) === '["Lower B","Lower C"]' && ctx.recentSessions.some(r => r.inReviewedWeek === false), JSON.stringify(ctx.recentSessions.map(r => [r.name, r.inReviewedWeek])));
 }
+// ONE PR DEFINITION (Muse, Dec 13): the Review's prsThisWeek must come from HISTORY, the same
+// reconstruction Friends Activity reads — not the stored pr_events log, which drifts after edits
+// and imports. Fixture: real PRs in history, a stored log that is empty plus one stale event.
+{
+  const T = Date.now(), k = n => dk(T - n * 864e5);
+  const s1 = (w) => ({ dayName: "Upper", unit: "lbs", exercises: [{ name: "Barbell Bench Press", sets: [{ weight: String(w), reps: "5", done: true, type: "normal" }] }, { name: "Barbell Row", sets: [{ weight: String(w - 50), reps: "8", done: true, type: "normal" }] }] });
+  const history = { [k(20)]: { a: s1(200) }, [k(2)]: { b: s1(210) } };
+  const ctx = buildCoachContext({ history, prEvents: [{ date: k(1), sid: "gone", name: "Deadlift", weightLbs: 400 }], bodyLog: [], weeklyTarget: 3 }, "lbs");
+  const lifts = (ctx.prsThisWeek || []).map(p => p.lift).sort();
+  check("[pr] Review PRs come from history (bench + row), not the stored log", JSON.stringify(lifts) === '["Barbell Bench Press","Barbell Row"]', JSON.stringify(ctx.prsThisWeek));
+}
 console.log(`\n${fails === 0 ? "ALL PASS" : fails + " FAIL(S)"}`);
 process.exit(fails ? 1 : 0);
