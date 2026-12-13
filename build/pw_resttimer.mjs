@@ -25,6 +25,11 @@ for (const theme of ["dark","light"]) {
   await p.waitForTimeout(2200);
   const ticked=await p.evaluate(()=>{const w=document.querySelectorAll("[data-no-tab-swipe]")[0];const t=[...w.querySelectorAll("button")].find(x=>{const c=getComputedStyle(x);return x.getBoundingClientRect().width===32&&c.borderRadius==="9px";});if(t){t.click();return true}return false;});
   await p.waitForTimeout(1200);
+  // Since Dec 12 every set opens the timer MINIMIZED; this suite is about the full-screen card,
+  // so open it the way a user does — the bar's expand button.
+  const expanded = await p.evaluate(() => { const e = document.querySelector('[aria-label="Expand rest timer"]'); if (e) { e.click(); return true; } return false; });
+  check(`[${theme}] the minimized bar offers expand`, expanded);
+  await p.waitForTimeout(600);
   const seen=await p.evaluate(()=>/TAP TO PAUSE|TAP TO RESUME/i.test(document.body.innerText));
   console.log(`${theme}: ticked=${ticked} timerVisible=${seen}`);
   check(`[${theme}] the timer opened`, seen);
