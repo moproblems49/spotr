@@ -1,4 +1,4 @@
-// v178091717137
+// v178091717138
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -24665,15 +24665,34 @@ function AppInner() {
 // Without this, ANY uncaught render error blanks the whole app to a black screen
 // with no recovery. This catches it, shows a friendly screen, and offers a reload
 // plus a "reset local data" escape hatch in case persisted state is what's crashing.
+// A web visitor whose page predates a deploy still holds the OLD index, which names hashed chunk
+// files the new deploy no longer serves — so the first lazy screen they open fails to import and
+// lands on the error screen (seen Dec 10: "Importing a module script failed."). A reload fetches the
+// new index and the screen works. Guarded to once a minute so a genuinely missing chunk cannot
+// reload-loop; past the guard it falls through to the normal error screen and report.
+export function isStaleChunkError(msg) {
+  return /Importing a module script failed|Failed to fetch dynamically imported module|error loading dynamically imported module|Unable to preload CSS/i.test(String(msg || ""));
+}
+export function reloadForStaleChunk() {
+  try {
+    const last = Number(sessionStorage.getItem("seshd_chunk_reload") || 0);
+    if (Date.now() - last < 60000) return false;
+    sessionStorage.setItem("seshd_chunk_reload", String(Date.now()));
+  } catch { return false; }
+  try { window.location.reload(); } catch { return false; }
+  return true;
+}
 class ErrorBoundary extends Component {
-  constructor(props) { super(props); this.state = { hasError: false, msg: "" }; }
+  constructor(props) { super(props); this.state = { hasError: false, msg: "", reloading: false }; }
   static getDerivedStateFromError(error) { return { hasError: true, msg: String(error?.message || error || "Unknown error") }; }
   componentDidCatch(error, info) {
+    if (isStaleChunkError(error?.message || error) && reloadForStaleChunk()) { this.setState({ reloading: true }); return; }
     try { devError("App crashed:", error, info); } catch {}
     try { reportError(error?.message || String(error), (error?.stack || "") + "\n--component stack--" + (info?.componentStack || ""), "ErrorBoundary"); } catch {}
   }
   render() {
     if (!this.state.hasError) return this.props.children;
+    if (this.state.reloading) return <div style={{ minHeight:"100dvh", background:"#0A0A0A" }} />;
     const reload = () => { try { window.location.reload(); } catch {} };
     const resetData = () => {
       // Last-resort: clear persisted app state (keeps nothing) and reload. Only the

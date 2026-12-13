@@ -9,7 +9,10 @@ if ('serviceWorker' in navigator) {
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
-import App, { hydrateFromNative } from './App.jsx'
+import App, { hydrateFromNative, reloadForStaleChunk } from './App.jsx'
+// Vite reports a failed chunk PRELOAD here before the import itself throws; same stale-deploy
+// cause, same once-a-minute reload (see isStaleChunkError in App.jsx).
+if (typeof window !== 'undefined') window.addEventListener('vite:preloadError', (e) => { if (reloadForStaleChunk()) e.preventDefault(); })
 
 // OTA updates (@capgo/capacitor-updater): confirm this bundle boots, or the plugin
 // auto-reverts to the previous bundle after appReadyTimeout (10s). Must run on EVERY
