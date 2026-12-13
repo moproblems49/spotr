@@ -8307,8 +8307,8 @@ Mo asked for the account-deletion completeness work to be taken on. **The first 
 was a correction to the list that prompted it.** An earlier audit flagged `notifications`,
 `typing_status` and `reports` as left behind; all three CASCADE. `profiles.id` cascades from
 `auth.users`, and from `profiles` so do comments, exercise_notes, follows, group_posts, groups,
-kudos, messages, notifications, personal_records, posts, programs, reports.reporter_id and
-workout_history; blocked_users, typing_status and workout_codes cascade straight off `auth.users`.
+kudos, messages, notifications, personal_records, posts, programs and
+workout_history (`reports` is the exception — see the Dec 13 correction below); blocked_users, typing_status and workout_codes cascade straight off `auth.users`.
 So the edge function's auth delete already erases nearly everything, and **the client's 13-entry
 table loop is largely redundant with its own last entry** (`profiles`). Measure the FKs before
 believing a list of orphans — three of that list's four items were wrong.
@@ -8393,9 +8393,13 @@ the cascading transaction. Verified in a rolled-back transaction: shared group s
 moved to the other member, dead creator dropped from members, **the other member's post survived**,
 solo group still deleted. Sim: `pw_deleteaccount` §5 (choice offered, default sends false, choosing
 delete sends true, no owned groups → no choice); red-proofed by removing the UI and the body.
-**Still open and NOT decided:** `reports.reporter_id` CASCADES, so deleting an account erases every
-abuse report that person FILED. Probably fine (Apple cares about response time, not retention) but
-it is Mo's moderation ledger and it is a one-line decision.
+**CORRECTED Dec 13 2026, by reading the live schema: reports SURVIVE account deletion.** Both
+`reports.reporter_id` and `reports.reported_user_id` are `ON DELETE SET NULL` (nullable), and
+neither the client's delete loop nor the `delete-account` function touches `reports`. So a deleted
+account's reports stay with the person's link removed — which is what Instagram, Reddit and Discord
+do (keep the moderation record, drop the identity). The earlier "reporter_id CASCADES" line was
+written from memory and was wrong. Trade-off worth knowing: when the REPORTED user deletes their
+account, the report keeps the content id and reason but loses WHO it was about.
 **Superseded note, kept for the reasoning:** Deleting a group CREATOR's account
 deletes the group and, via `group_posts.group_id`, **every other member's posts in it**. That is
 data loss for other people, not a privacy requirement — privacy only demands the creator's own rows
