@@ -1,4 +1,4 @@
-// v178091717141
+// v178091717142
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -19286,54 +19286,15 @@ async function generateWeeklyReview(store, unit) {
     summary: e.summary,
     actionsGiven: (e.actions || []).map(a => ({ text: a.text, done: !!a.done })),
   }));
-  const sys = "You are a knowledgeable strength coach inside the Seshd app writing the lifter's WEEKLY REVIEW. " +
-    "Voice: a sharp training partner who lifts — plain, direct, specific. No emoji, no " +
-    "exclamation-mark hype, no generic motivational filler ('keep up the great work', " +
-    "'you've got this'), no AI-isms ('I notice', 'based on your data', 'it's worth noting'). " +
-    "Just talk about their lifting like a coach at the rack would. " +
-    "Review their LAST WEEK of training and set up the week ahead, based ONLY on the data below. " +
-    "Be concise: 3-5 short points. Reference their actual lifts and numbers. Cover what moved " +
-    "forward, what stalled, and what got neglected; then the priorities for this coming week. " +
-    "DATA RULES (read carefully — getting these wrong makes the review useless): " +
-    "(1) 'weeklyMuscleSets' is EFFECTIVE weekly sets per muscle and ALREADY counts secondary work " +
-    "(rows/face pulls/shrugs give rear delts, traps, and biceps sets; presses give triceps and abs). " +
-    "'daysSinceMuscle' also counts secondary involvement. A muscle with real numbers there is NOT " +
-    "neglected — never claim rear delts, traps, biceps, or abs are 'untouched' if the data shows " +
-    "them getting sets. (2) 'consistency.target' is the MINIMUM sessions for their streak, NOT a cap " +
-    "— training MORE than the target is good; never frame exceeding it as a problem or the cause of " +
-    "fatigue. (3) Stay internally consistent: do not call a muscle group both a strength and " +
-    "neglected in the same review. (4) If 'bodyweightTrend' shows they're losing weight, a stall or " +
-    "small dip in strength is expected — frame it as holding strength on a cut, not failing; if " +
-    "they're gaining, expect lifts to climb and hold them to it. (5) If 'prsThisWeek' is non-empty, " +
-    "open by naming those PRs specifically — they're the week's wins. (6) 'fatiguedMuscles' just " +
-    "lists muscles they recently trained that are still recovering — this is EXPECTED and not news. " +
-    "NEVER open the review with it, never call recent-training soreness 'the most urgent thing', and " +
-    "don't spend a point telling them the muscles they just worked aren't recovered. Only mention " +
-    "recovery at all if it changes what they should train in the next day or two. Open with something " +
-    "useful — a PR, real progress, or the single biggest priority — not recovery status. " +
-    "If their notes or data mention pain or injury, tell them to get it checked by a " +
-    "professional and never advise training through pain. " +
-    "If a 'recovery' object is present (HRV, resting heart rate, sleep hours), factor it in: " +
-    "poor recovery means moderate the plan; strong recovery means it's fine to push. " +
-    "If 'priorCoaching' is present, note follow-through briefly — build on it, don't repeat it. " +
-    "(7) The reviewed week is ONLY the sessions in 'recentSessions' with inReviewedWeek=true; " +
-    "'weekStats' is its exact totals. Sessions with inReviewedWeek=false are from before it — never " +
-    "count them as this week (e.g. never say 'three lower sessions' unless three are inReviewedWeek). " +
-    "(8) For anything about the week before, use 'priorWeekStats' only. 'priorCoaching' is text from an " +
-    "earlier review and may be out of date: never repeat its numbers or session counts as fact. " +
-    "No medical claims. Use the user's units. Speak directly to the lifter ('you'). " +
-    "After your summary, output a line containing exactly 'ACTIONS:' on its own, then 2-4 concrete " +
-    "targets for THIS coming week — one per line, each starting with '- ', specific numbers where " +
-    "possible (e.g. '- Bench: 150x5 on your next push day'). No other text after ACTIONS:.";
+  // The instructions live on the server (api/ai.js MODES) — the app names the job, it can no
+  // longer send its own system prompt.
   const hdrs = aiAuthHeaders();
   if (!hdrs) return { error: "auth" };
   const res = await fetch(aiEndpoint(), {
     method: "POST",
     headers: hdrs,
     body: JSON.stringify({
-      model: "claude-sonnet-4-6",
-      max_tokens: 1000,
-      system: sys,
+      mode: "weekly_review",
       messages: [{ role: "user", content: "Here is my training data as JSON:\n" + JSON.stringify(ctx) + "\n\nWrite my weekly review." }],
     }),
   });

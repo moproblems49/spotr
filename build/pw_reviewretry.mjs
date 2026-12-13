@@ -41,8 +41,9 @@ await page.route("**/rest/v1/**", r => {
   if (/\/rest\/v1\/workout_history\?/.test(u)) return J(r, HISTORY);
   return J(r, []);
 });
+let aiBody = null;
 await page.route("**/api/ai", r => {
-  aiCalls++;
+  aiCalls++; try { aiBody = JSON.parse(r.request().postData() || "null"); } catch {}
   if (failNext) { failNext = false; return J(r, { error: "timeout" }, 504); }
   return J(r, { content: [{ type: "text", text: "NEW REVIEW: bench is moving.\nACTIONS:\n- Bench 190x5" }] });
 });
@@ -66,6 +67,8 @@ await page.waitForTimeout(600);
 const after = await page.evaluate(() => document.body.innerText);
 check("Try again calls the AI again", aiCalls === 2, `aiCalls=${aiCalls}`);
 check("the new review replaces the stale one", /NEW REVIEW/.test(after) && !/OLD REVIEW/.test(after), after.slice(0, 120).replace(/\n/g, " | "));
+// The server owns the instructions now (api/ai.js MODES): the app names the job and sends no prompt.
+check("the app asks for mode weekly_review and sends no system prompt", aiBody?.mode === "weekly_review" && aiBody?.system === undefined, JSON.stringify(aiBody && { mode: aiBody.mode, system: typeof aiBody.system }));
 check("the failure notice is gone", await page.evaluate(() => !document.querySelector("[data-review-failed]")));
 await browser.close();
 console.log(`\n${fails === 0 ? "ALL PASS" : fails + " FAIL(S)"}`);

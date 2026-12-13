@@ -294,14 +294,7 @@ export default function AICoachModal({ open, C, onClose, onImport, store }) {
   // table version on any failure (bad/empty/non-JSON response, network/API error in production).
   async function buildProgramAI() {
     const { goal, days, level, equipment, focus } = answers;
-    const sys = "You are an expert strength coach building a workout program inside the Seshd app. " +
-      "Return ONLY valid JSON (no markdown, no prose) in EXACTLY this shape: " +
-      '{"name":"string","days":[{"name":"string","exercises":[{"name":"string","reps":"string like 4×8–10","note":"optional short cue"}]}]}. ' +
-      "Rules: the number of days must match the requested training days. Use real, common exercise " +
-      "names. reps format like '3×10' or '4×8–10'. Keep notes short or empty — plain technique cues " +
-      "a lifter would actually say, no hype. Program and day names should be plain and descriptive " +
-      "(e.g. 'Upper/Lower 4-Day', 'Push A') — no marketing-speak like 'Ultimate' or 'Shred'. " +
-      "Respect the user's equipment and experience. 4-7 exercises per day. No commentary outside the JSON.";
+    // Instructions live on the server (api/ai.js MODES); the app names the job only.
     const profile = {
       goal, daysPerWeek: days, experience: level, equipment, focusArea: focus,
       description: freeText || "(none provided)",
@@ -313,9 +306,7 @@ export default function AICoachModal({ open, C, onClose, onImport, store }) {
       method: "POST",
       headers: hdrs,
       body: JSON.stringify({
-        model: "claude-sonnet-4-6",
-        max_tokens: 2000,
-        system: sys,
+        mode: "program_builder",
         messages: [{ role: "user", content: "Build a program for this lifter:\n" + JSON.stringify(profile) }],
       }),
     });
