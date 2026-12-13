@@ -1,4 +1,4 @@
-// v178091717134
+// v178091717135
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -23,7 +23,7 @@ import { SortableContext, useSortable, verticalListSortingStrategy, arrayMove, s
 import { CSS } from "@dnd-kit/utilities";
 import { fmtWorkoutDuration, LBS_PER_KG, cvt, dKey, dateFromKey, dateKeyOf, devError, devWarn, freshRecovery, uid, workingDone } from "./engine/core.js";
 import { recoveryTimeHours, recoveryVerdict, computeBodyBattery, computeBodyBatteryTimeline, readRecoveryFrom } from "./engine/health.js";
-import { historySetsSummary, getExerciseSessions, topSet, calc1RM, detectDeloadNeeded, epley1RM, getLastExerciseSession, getSetPRTypes, historyMaxPRs, isOneSidedBarbell, matchesSession, postWorkoutPayload, progSetCount, progSetsReps, sessionPRNames, sessionVolume, sessionWins, suggestNextSet, trainingLoadRatio } from "./engine/workout.js";
+import { historySetsSummary, getExerciseSessions, topSet, calc1RM, detectDeloadNeeded, epley1RM, getLastExerciseSession, getSetPRTypes, historyMaxPRs, isOneSidedBarbell, matchesSession, postWorkoutPayload, progSetCount, progSetsReps, sessionPRNames, sessionVolume, sessionWins, suggestNextSet, trainingLoadRatio, weeklyLoadComparison } from "./engine/workout.js";
 import { setKindOf, isLiftExercise, EXERCISE_DB, exEquipment, resolveMuscle, setCustomExerciseRegistry, _exNorm, canonicalExName, getExEntry, getMuscle, suggestExerciseSubstitutes, getExerciseSecondaries, MUSCLE_REGION_MAP, _regionsFor, _cleanMuscle } from "./engine/exercises.js";
 import { weeklyMuscleVolume, muscleReadiness, STRENGTH_LEVELS, _strengthDisplayFrac, strengthScoreHistory, computeStrengthScore, muscleStrength, daysSinceMuscleTrained } from "./engine/strength.js";
 import { plateColor, calcPlatesPerSide, generateWarmupSets } from "./engine/plates.js";
@@ -3899,34 +3899,44 @@ function MuscleHeatmap({ store, setStore, currentUserId, token, unit = "lbs", C 
                 );
               })()}
               </Sheet>
-              {/* TRAINING LOAD — this week against what you're conditioned for. Hidden until there's
-                  enough history for the 28-day average to mean anything (trainingLoadRatio returns
-                  null), because a ratio off four sessions is noise dressed as insight. */}
+              {/* TRAINING LOAD — LAST 7 DAYS VS YOUR USUAL WEEK (Mo, Dec 13). It used to be an
+                  acute:chronic ratio with "Spike — this is where injuries happen", which for 3-4
+                  lifting days a week swung 0.2 -> 1.4 -> 0.6 over ordinary weeks and read "Spike" on
+                  a rest day. Two plain numbers and a word now; see weeklyLoadComparison. Hidden
+                  until there is a real baseline (it returns null). */}
               {(() => {
-                const tl = trainingLoadRatio(store, store.unit || "lbs");
-                if (!tl) return null;
-                // C.red/C.gold, not the raw Tailwind hex — this whole card was hardcoded and every
-                // one of these literals failed light-theme text contrast (1.6-3.8:1); see the note
-                // on _readyColor above.
-                const col = tl.status === "high" ? C.red : tl.status === "caution" ? C.gold
-                  : tl.status === "low" ? C.sub : C.accent;
-                // 0.8 / 1.3 / 1.5 mapped onto the bar so the marker reads against the bands.
-                const pos = Math.max(0, Math.min(1, tl.ratio / 2));
+                const wl = weeklyLoadComparison(store, store.unit || "lbs");
+                if (!wl) return null;
+                const u = store.unit || "lbs";
+                const fmtV = v => v >= 100000 ? `${Math.round(v / 1000)}k` : v >= 1000 ? `${(v / 1000).toFixed(1)}k` : `${v}`;
+                // Earned colour only at the ends: a much heavier week in gold (worth noticing), the
+                // rest neutral. Green/red would read as good/bad, and a light week is not "bad".
+                const col = wl.status === "muchHeavier" ? C.gold : C.text;
+                const top = Math.max(wl.last7, wl.usualWeek) * 1.1 || 1;
                 return (
-                  <div style={{ margin:"2px 16px 10px", padding:"12px 14px", background:C.surface, border:`1px solid ${C.border}`, borderRadius:14 }}>
-                    <div style={{ display:"flex", justifyContent:"space-between", alignItems:"baseline", marginBottom:8 }}>
+                  <div data-training-load style={{ margin:"2px 16px 10px", padding:"12px 14px", background:C.surface, border:`1px solid ${C.border}`, borderRadius:14 }}>
+                    <div style={{ display:"flex", justifyContent:"space-between", alignItems:"baseline", marginBottom:8, gap:10 }}>
                       <span style={{ fontSize:11, fontWeight:700, letterSpacing:1.2, color:C.sub, fontFamily:DISPLAY }}>TRAINING LOAD</span>
-                      <span style={{ fontFamily:MONO, fontSize:18, fontWeight:800, color:col, letterSpacing:-0.5 }}>
-                        {tl.ratio.toFixed(2)}<span style={{ fontSize:10, color:C.sub, fontWeight:600 }}>×</span>
+                      <span data-training-load-label style={{ fontSize:12, fontWeight:700, color:col, textAlign:"right" }}>
+                        {wl.label}{wl.status !== "usual" ? ` (${wl.pct > 0 ? "+" : ""}${wl.pct}%)` : ""}
                       </span>
                     </div>
-                    <div style={{ position:"relative", height:6, borderRadius:3, background:C.divider, overflow:"visible", marginBottom:8 }}>
-                      {/* the optimal band, 0.8-1.3 of a 0-2 scale */}
-                      <div style={{ position:"absolute", left:"40%", width:"25%", top:0, bottom:0, background:`${C.accent}44`, borderRadius:3 }}/>
-                      <div style={{ position:"absolute", left:`calc(${pos * 100}% - 4px)`, top:-2, width:8, height:10, borderRadius:2, background:col }}/>
+                    <div style={{ display:"flex", justifyContent:"space-between", alignItems:"baseline", fontSize:12, color:C.sub, marginBottom:3 }}>
+                      <span>Last 7 days</span>
+                      <span style={{ fontFamily:MONO, fontVariantNumeric:"tabular-nums", color:C.text, fontWeight:700 }}>
+                        {fmtV(wl.last7)} {u}<span style={{ color:C.sub, fontWeight:500 }}> · {wl.sessions7} session{wl.sessions7 === 1 ? "" : "s"}</span>
+                      </span>
                     </div>
-                    <div style={{ fontSize:11, fontWeight:700, color:col, marginBottom:2 }}>{tl.label}</div>
-                    <div style={{ fontSize:10, color:C.muted, lineHeight:1.4 }}>{tl.note}</div>
+                    <div style={{ display:"flex", justifyContent:"space-between", alignItems:"baseline", fontSize:12, color:C.sub, marginBottom:8 }}>
+                      <span>Your usual week</span>
+                      <span style={{ fontFamily:MONO, fontVariantNumeric:"tabular-nums", color:C.text, fontWeight:600 }}>~{fmtV(wl.usualWeek)} {u}</span>
+                    </div>
+                    {/* The bar is the last 7 days; the tick is your usual week on the same scale. */}
+                    <div style={{ position:"relative", height:6, borderRadius:3, background:C.divider, overflow:"visible", marginBottom:8 }}>
+                      <div style={{ position:"absolute", inset:0, borderRadius:3, background: wl.status === "muchHeavier" ? C.gold : C.sub, transformOrigin:"left center", transform:`scaleX(${Math.min(1, wl.last7 / top)})` }}/>
+                      <div style={{ position:"absolute", left:`calc(${Math.min(1, wl.usualWeek / top) * 100}% - 1px)`, top:-3, width:2, height:12, borderRadius:1, background:C.text }}/>
+                    </div>
+                    <div style={{ fontSize:10, color:C.muted, lineHeight:1.4 }}>{wl.note}</div>
                   </div>
                 );
               })()}
@@ -5678,7 +5688,7 @@ export function aiAuthHeaders() {
 }
 
 
-export { trainedForAWeek, nextReviewLabel, buildCoachContext, daysSinceMuscleTrained, computeBodyBatteryTimeline, computeBodyBattery, freshRecovery, muscleReadiness, markSettingsEdit, trainingLoadRatio, strengthScoreHistory, readRecoveryFrom, recoveryVerdict, postWorkoutPayload, epley1RM, calc1RM, getSetPRTypes, suggestNextSet, detectDeloadNeeded, dominantSource, sessionVolume, workingDone, progSetCount, stripProgramPlug, sessionWins, topSet, alreadyWroteHealth, markWroteHealth, plateColor, readWorkoutHeartRate, writeWorkoutToHealth, attachWorkoutHr, backfillMissingHr, recoveryTimeHours, sb }; // for the sim harness — pure functions
+export { trainedForAWeek, nextReviewLabel, buildCoachContext, daysSinceMuscleTrained, computeBodyBatteryTimeline, computeBodyBattery, freshRecovery, muscleReadiness, markSettingsEdit, trainingLoadRatio, weeklyLoadComparison, strengthScoreHistory, readRecoveryFrom, recoveryVerdict, postWorkoutPayload, epley1RM, calc1RM, getSetPRTypes, suggestNextSet, detectDeloadNeeded, dominantSource, sessionVolume, workingDone, progSetCount, stripProgramPlug, sessionWins, topSet, alreadyWroteHealth, markWroteHealth, plateColor, readWorkoutHeartRate, writeWorkoutToHealth, attachWorkoutHr, backfillMissingHr, recoveryTimeHours, sb }; // for the sim harness — pure functions
 
 
 export { historySetsSummary, exerciseProgressed, getExerciseTrend, loadIncrement, parseRepRange } from "./engine/workout.js";

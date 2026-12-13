@@ -740,6 +740,57 @@ function suggestNextSet(store, exName, repsTarget, unit, setIndex = 0) {
 }
 
 
+// ★ LAST 7 DAYS VS YOUR USUAL WEEK — what the Training load box shows (Mo, Dec 13). It replaced
+// the acute:chronic ratio below, which swung 0.2 -> 1.4 -> 0.6 over three ordinary weeks for a
+// lifter training 3-4 days a week, and read "Spike" on a REST day because an old big session fell
+// off the end of its 28-day window. Two plain numbers instead:
+//   * last7: total working volume in the last 7 calendar days, today included — it changes only
+//     when a workout comes in or a workout from 7 days ago leaves, which is what the label says;
+//   * usualWeek: the average of your last LOAD_WEEKS full Monday-Sunday weeks before this one. It
+//     changes ONCE A WEEK, on Monday, so between Mondays a rest day can never move it. A rolling
+//     or tapered daily baseline was tried first and still drifted ~3% per rest day (each rest day
+//     joins the average as a zero), which tipped Dec 12 into "Much heavier" with no workout —
+//     the exact complaint. Weeks before your first workout in the window don't count, so a new
+//     account's usual week isn't diluted by weeks it didn't exist.
+// Returns null until there is a real baseline (>= 3 counted weeks and >= 4 sessions in them).
+const LOAD_WEEKS = 6;
+function weeklyLoadComparison(store, unit = "lbs") {
+  const hist = store?.history || {};
+  const nd = new Date();
+  const todayNoon = new Date(nd.getFullYear(), nd.getMonth(), nd.getDate(), 12).getTime();
+  // Monday of this week at local noon (getDay: 0 = Sunday).
+  const mon = new Date(todayNoon); mon.setDate(mon.getDate() - ((mon.getDay() + 6) % 7));
+  const weekStart0 = mon.getTime();
+  const weeks = new Array(LOAD_WEEKS).fill(0);   // weeks[0] = last week, weeks[5] = six weeks ago
+  let last7 = 0, sessions7 = 0, baseSessions = 0, earliestWeek = -1;
+  for (const [dk, day] of Object.entries(hist)) {
+    const ts = new Date(dk + "T12:00:00").getTime();
+    if (isNaN(ts)) continue;
+    const age = Math.round((todayNoon - ts) / 864e5);
+    if (age < 0) continue;
+    const wIdx = ts < weekStart0 ? Math.floor(Math.round((weekStart0 - ts) / 864e5 - 1) / 7) : -1;
+    for (const sess of Object.values(day || {})) {
+      const v = cvt(sessionVolume(sess), sess.unit || "lbs", unit);
+      if (!(v > 0)) continue;
+      if (age <= 6) { last7 += v; sessions7++; }
+      if (wIdx >= 0 && wIdx < LOAD_WEEKS) { weeks[wIdx] += v; baseSessions++; earliestWeek = Math.max(earliestWeek, wIdx); }
+      else if (wIdx >= LOAD_WEEKS) earliestWeek = LOAD_WEEKS - 1;   // history older than the window: count all six
+    }
+  }
+  const counted = earliestWeek + 1;
+  if (counted < 3 || baseSessions < 4) return null;
+  const usualWeek = weeks.slice(0, counted).reduce((t, v) => t + v, 0) / counted;
+  if (!(usualWeek > 0)) return null;
+  const pct = Math.round((last7 / usualWeek - 1) * 100);
+  const band =
+    pct <= -40 ? { status: "muchLighter", label: "Much lighter than usual", note: "A light week. Fine for a break; a few in a row and you start losing ground." } :
+    pct < -15  ? { status: "lighter",     label: "Lighter than usual",      note: "Less than your typical week." } :
+    pct <= 15  ? { status: "usual",       label: "About your usual",        note: "Right in line with your typical week." } :
+    pct < 40   ? { status: "heavier",     label: "Heavier than usual",      note: "More than your typical week." } :
+                 { status: "muchHeavier", label: "Much heavier than usual", note: "A big week. Fine now and then — if it keeps up, plan a lighter one." };
+  return { last7: Math.round(last7), sessions7, usualWeek: Math.round(usualWeek), weeksCounted: counted, pct, ...band };
+}
+
 // ACUTE : CHRONIC WORKLOAD RATIO — Garmin's "training load", and the best-established
 // injury-risk signal in sports science. It compares what you've done THIS week against what your
 // body is conditioned for (the 28-day average). A sharp spike is what hurts people, not hard
@@ -858,4 +909,4 @@ function historySetsSummary(sets, unit = "lbs", cap = 4, kind = false) {
   return anyW ? `${shown.join(" · ")}${more} ${unit}` : `${shown.join(" · ")}${more} reps`;
 }
 
-export { historySetsSummary, STALL_WINDOW_DAYS, ACWR_MIN_DAYS, ACWR_MIN_OLDER_DAYS, ACWR_MIN_SESSIONS, bestPair, exerciseProgressed, getExerciseSessions, getExerciseTrend, loadIncrement, parseRepRange, plateStep, topSet, calc1RM, detectDeloadNeeded, epley1RM, getLastExerciseSession, getSetPRTypes, historyMaxPRs, isOneSidedBarbell, matchesSession, postWorkoutPayload, progSetCount, progSetsReps, sessionPRNames, sessionVolume, sessionWins, suggestNextSet, trainingLoadRatio };
+export { historySetsSummary, STALL_WINDOW_DAYS, ACWR_MIN_DAYS, ACWR_MIN_OLDER_DAYS, ACWR_MIN_SESSIONS, bestPair, exerciseProgressed, getExerciseSessions, getExerciseTrend, loadIncrement, parseRepRange, plateStep, topSet, calc1RM, detectDeloadNeeded, epley1RM, getLastExerciseSession, getSetPRTypes, historyMaxPRs, isOneSidedBarbell, matchesSession, postWorkoutPayload, progSetCount, progSetsReps, sessionPRNames, sessionVolume, sessionWins, suggestNextSet, trainingLoadRatio, weeklyLoadComparison };
