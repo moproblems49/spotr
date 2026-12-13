@@ -91,6 +91,28 @@ export default async function handler(req, res) {
   const sbAnon = process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY;
   if (!key || !sbUrl || !sbAnon) return res.status(500).json({ error: "Server not configured" });
 
+  // Validate the request BEFORE auth + quota: a refused shape (old prompt, unknown mode, extra
+  // turns) must not spend one of the caller's daily calls (audit, Dec 13).
+  let system, model, max_tokens, messages;
+  try {
+    const body = typeof req.body === "string" ? JSON.parse(req.body) : (req.body || {});
+    messages = Array.isArray(body.messages) ? body.messages : null;
+    // Both modes send exactly one user message carrying the data; nothing else is accepted, so a
+    // caller cannot pre-seed an assistant turn to steer the reply.
+    if (!messages || messages.length !== 1 || messages[0]?.role !== "user" || typeof messages[0]?.content !== "string")
+      return res.status(400).json({ error: "bad_request" });
+    // Size clamps — the app's real payloads are a few KB; anything huge is abuse.
+    if (JSON.stringify(messages).length > 30000) return res.status(413).json({ error: "too_large" });
+    const modeName = typeof body.mode === "string" ? body.mode : legacyMode(body.system);
+    const mode = modeName && Object.prototype.hasOwnProperty.call(MODES, modeName) ? MODES[modeName] : null;
+    if (!mode) return res.status(400).json({ error: "unknown_mode" });
+    system = mode.system;
+    model = DEFAULT_MODEL;
+    max_tokens = mode.max_tokens;
+  } catch (e) {
+    return res.status(400).json({ error: "bad_request" });
+  }
+
   // Auth gate: only signed-in app users may spend AI credits. The token is a Supabase
   // access token from the app's session; verify it against Supabase auth directly.
   const auth = req.headers.authorization || "";
@@ -130,20 +152,6 @@ export default async function handler(req, res) {
   }
 
   try {
-    const body = typeof req.body === "string" ? JSON.parse(req.body) : (req.body || {});
-    const messages = Array.isArray(body.messages) ? body.messages : null;
-    // Both modes send exactly one user message carrying the data; nothing else is accepted, so a
-    // caller cannot pre-seed an assistant turn to steer the reply.
-    if (!messages || messages.length !== 1 || messages[0]?.role !== "user" || typeof messages[0]?.content !== "string")
-      return res.status(400).json({ error: "bad_request" });
-    // Size clamps — the app's real payloads are a few KB; anything huge is abuse.
-    if (JSON.stringify(messages).length > 30000) return res.status(413).json({ error: "too_large" });
-    const modeName = typeof body.mode === "string" ? body.mode : legacyMode(body.system);
-    const mode = modeName && Object.prototype.hasOwnProperty.call(MODES, modeName) ? MODES[modeName] : null;
-    if (!mode) return res.status(400).json({ error: "unknown_mode" });
-    const system = mode.system;
-    const model = DEFAULT_MODEL;
-    const max_tokens = mode.max_tokens;
     const r = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: {

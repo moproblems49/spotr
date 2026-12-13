@@ -1,4 +1,4 @@
-// v178091717142
+// v178091717143
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -19497,14 +19497,14 @@ export function EdgeSwipeBack({ onBack, children, style }) {
 
 // "Most trained" on the Monday recap groups muscles the way a lifter says them. Legs were four
 // separate muscles (quads, hamstrings, glutes, calves) while core was one, so a week of ~30 leg
-// sets lost to ~14 core sets. Cardio/Yoga are not muscle groups and never win.
+// sets lost to ~14 core sets. Cardio/Yoga/Full Body are not muscle groups and never win.
 const RECAP_GROUP = { Quads:"Legs", Quadriceps:"Legs", Hamstrings:"Legs", Hamstring:"Legs", Glutes:"Legs", Calves:"Legs",
   Biceps:"Arms", Triceps:"Arms", Forearms:"Arms", "Rear Delts":"Shoulders", RearDelts:"Shoulders", "Front Delts":"Shoulders",
   Lats:"Back", Traps:"Back", "Lower Back":"Back", LowerBack:"Back", Abs:"Core", Obliques:"Core" };
 export function recapGroupOf(m) {
   if (!m) return null;
   const k = String(m).split("/")[0].trim();
-  if (k === "Cardio" || k === "Yoga") return null;
+  if (k === "Cardio" || k === "Yoga" || k === "Full Body") return null;
   return RECAP_GROUP[k] || k;
 }
 function AppInner() {
@@ -24644,10 +24644,16 @@ function AppInner() {
 // lands on the error screen (seen Dec 10: "Importing a module script failed."). A reload fetches the
 // new index and the screen works. Guarded to once a minute so a genuinely missing chunk cannot
 // reload-loop; past the guard it falls through to the normal error screen and report.
+// Deliberately NO `vite:preloadError` listener: calling preventDefault there makes Vite's import
+// helper resolve `undefined`, so React.lazy throws a different TypeError this check cannot
+// recognise — the error screen flashed and a misleading report was sent (audit, Dec 13).
 export function isStaleChunkError(msg) {
   return /Importing a module script failed|Failed to fetch dynamically imported module|error loading dynamically imported module|Unable to preload CSS/i.test(String(msg || ""));
 }
 export function reloadForStaleChunk() {
+  // Offline, the same import error means "no network", not "new deploy": reloading would only swap
+  // the error screen for the browser's offline page.
+  try { if (navigator.onLine === false) return false; } catch {}
   try {
     const last = Number(sessionStorage.getItem("seshd_chunk_reload") || 0);
     if (Date.now() - last < 60000) return false;

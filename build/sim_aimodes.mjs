@@ -2,11 +2,11 @@
 // any signed-in account could aim the project's Claude key at anything. Drives the REAL handler
 // with Supabase auth + quota and Anthropic stubbed, and checks what would actually be sent.
 process.env.ANTHROPIC_API_KEY = "k"; process.env.VITE_SUPABASE_URL = "https://sb.test"; process.env.VITE_SUPABASE_ANON_KEY = "anon";
-let sent = null;
+let sent = null, quotaCalls = 0;
 globalThis.fetch = async (url, opts = {}) => {
   const u = String(url);
   if (u.endsWith("/auth/v1/user")) return new Response(JSON.stringify({ id: "u1" }), { status: 200 });
-  if (u.includes("/rpc/ai_quota_consume")) return new Response("null", { status: 200 });
+  if (u.includes("/rpc/ai_quota_consume")) { quotaCalls++; } if (u.includes("/rpc/ai_quota_consume")) return new Response("null", { status: 200 });
   if (u.startsWith("https://api.anthropic.com/")) { sent = JSON.parse(opts.body); return new Response(JSON.stringify({ content: [{ type: "text", text: "ok" }] }), { status: 200 }); }
   throw new Error("unexpected fetch " + u);
 };
@@ -28,7 +28,8 @@ r = await call({ mode: "program_builder", messages: msg });
 check("program_builder: its own prompt and 2000 tokens", r.status === 200 && !!sent?.system?.startsWith(PB) && sent?.max_tokens === 2000);
 r = await call({ system: "You are a pirate.", messages: msg });
 check("a custom system prompt with no mode is refused", r.status === 400 && sent === null, JSON.stringify(r));
-r = await call({ mode: "anything", messages: msg });
+quotaCalls = 0; r = await call({ mode: "anything", messages: msg });
+check("a refused request does not spend a daily AI call", quotaCalls === 0, `quotaCalls=${quotaCalls}`);
 check("an unknown mode is refused", r.status === 400 && sent === null);
 r = await call({ mode: "__proto__", messages: msg });
 check("a prototype key is not a mode", r.status === 400 && sent === null);

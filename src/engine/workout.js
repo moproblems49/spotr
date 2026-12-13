@@ -801,7 +801,7 @@ function weeklyLoadComparison(store, unit = "lbs") {
       }
       // A run or a plank day is still a SESSION in the last 7 days, even though it adds no lifting
       // volume — "0 lbs · 0 sessions" over a week of three runs was false (audit, Dec 13).
-      if (age <= 6 && !(v > 0) && (sess.exercises || []).some(e => (e.sets || []).some(st => st.done && st.type !== "warmup"))) {
+      if (age <= 6 && !(v > 0) && (sess.exercises || []).some(e => (e.sets || []).some(st => (st.done === true || (st.done === undefined && parseFloat(st.reps) > 0)) && st.type !== "warmup"))) {
         sessions7++; nonLift7 = true;
       }
       if (!(v > 0)) continue;
@@ -810,10 +810,12 @@ function weeklyLoadComparison(store, unit = "lbs") {
       else if (wIdx >= LOAD_WEEKS) earliestWeek = LOAD_WEEKS - 1;   // history older than the window: count all six
     }
   }
-  // Sets only when there is NO lifting volume anywhere in the window, so a mixed lifter stays on
-  // volume and one set of pull-ups can never switch the box's measure under them. Runs still count
-  // as sessions (sessions7 already includes them).
-  const bySets = earliestWeek < 0 && !(last7 > 0) && earliestWeekS >= 0;
+  // Sets only when the usual weeks hold NO lifting volume, so a lifter with a weighted baseline
+  // stays on volume and a set of pull-ups can never switch the box's measure under them. Runs still
+  // count as sessions (sessions7 already includes them).
+  // "No baseline volume" is judged on the six counted weeks only: an old weighted session from
+  // before them, or one weighted set this week, must not keep a bodyweight lifter's box hidden.
+  const bySets = !weeks.some(v => v > 0) && earliestWeekS >= 0;
   if (bySets) {
     last7 = last7S; baseSessions = baseSessionsS; earliestWeek = earliestWeekS;
     for (let i = 0; i < LOAD_WEEKS; i++) weeks[i] = weeksS[i];

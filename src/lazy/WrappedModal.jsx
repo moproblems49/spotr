@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 // Lazy-loaded: "Wrapped" is a seasonal/occasional recap the user opens deliberately (not part
 // of any core flow), so its SVG-card-building code — including two hand-rolled SVG string
 // builders that duplicate the muscle-heatmap logic for a static export — was dead weight in
@@ -108,6 +109,9 @@ function wrapStorySVG(cardSvg, { footer = false } = {}) {
 
 export default function WrappedModal({ store, C, onClose, onPostToFeed, range }) {
   const bodyMapData = useBodyMapData();
+  // Rebuilding the PR log walks the whole history (~20ms+ for a big one), and this modal re-renders
+  // on every store change while open — do it once per history.
+  const allPrEvents = useMemo(() => reconstructPrEvents(store.history, Infinity), [store.history]);
   const unit = store.unit || "lbs";
   const weekAgo = Date.now() - 7*24*60*60*1000;
   const rangeStart = range?.start ?? weekAgo;
@@ -131,7 +135,7 @@ export default function WrappedModal({ store, C, onClose, onPostToFeed, range })
   // merely matched an old weight max (e.g. a reps/e1RM PR at the same top weight) as a fresh PR.
   // Rebuilt from history — the one PR definition History, Friends Activity and the Weekly Review
   // also read — rather than the stored log, which drifts after edits and imports.
-  const weekPREvents = reconstructPrEvents(store.history, Infinity).filter(e => {
+  const weekPREvents = allPrEvents.filter(e => {
     const t = new Date(e.date + "T12:00:00").getTime();
     return t > rangeStart && t <= rangeEnd;
   });

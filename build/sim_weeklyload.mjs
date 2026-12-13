@@ -84,7 +84,18 @@ check("[control] no baseline -> no box", weeklyLoadComparison({ history: { "2026
   // One weighted set anywhere keeps a lifter on volume, so the measure can't flip under them.
   const h2 = JSON.parse(JSON.stringify(h)); h2["2026-12-11"] = { w: { unit: "lbs", exercises: [{ name: "Barbell Bench Press", sets: [{ weight: "135", reps: "5", done: true }] }] } };
   const r2 = weeklyLoadComparison({ history: h2 }, "lbs");
-  check("[bw] a lifter with any lifting volume stays on volume", !r2 || r2.measure === "volume", JSON.stringify(r2));
+  
+  // Audit, Dec 13: an OLD weighted session (before the six counted weeks) or one weighted set this
+  // week must not hide a bodyweight lifter's box.
+  const h3 = JSON.parse(JSON.stringify(h)); h3["2026-08-01"] = { old: { unit: "lbs", exercises: [{ name: "Barbell Bench Press", sets: [{ weight: "135", reps: "5", done: true }] }] } };
+  const r3 = weeklyLoadComparison({ history: h3 }, "lbs");
+  check("[bw] an old weighted session outside the window keeps sets mode", r3?.measure === "sets" && r3.usualWeek === 15, JSON.stringify(r3));
+  const r4 = weeklyLoadComparison({ history: h2 }, "lbs");
+  check("[bw] one weighted set this week keeps the box (sets)", r4?.measure === "sets", JSON.stringify(r4));
+  // Legacy rows (done undefined, reps present) are sets AND sessions.
+  const h5 = JSON.parse(JSON.stringify(h)); for (const k of Object.keys(h5)) for (const sid of Object.keys(h5[k])) for (const e of h5[k][sid].exercises) for (const st of e.sets) delete st.done;
+  const r5 = weeklyLoadComparison({ history: h5 }, "lbs");
+  check("[bw] legacy rows count sessions too (never 'N sets · 0 sessions')", r5?.last7 === 30 && r5.sessions7 === 3, JSON.stringify(r5));
   check("[control] Mo's real history is still volume", weeklyLoadComparison(store, "lbs")?.measure === "volume");
 }
 console.log(fails ? `FAIL all (${fails})` : "PASS all");
