@@ -1,4 +1,4 @@
-// v178091717139
+// v178091717140
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -5095,6 +5095,15 @@ function getPrev(store, exName, si, unit) {
       const set = workingSets[si];
       if (set?.weight || set?.reps) {
         const su = sess.unit || "lbs";
+        // A cardio row is MINUTES + DISTANCE, not load x reps: minutes never convert, and the
+        // distance follows the unit (lbs session = miles, kg session = km). Converting it as a
+        // weight turned last week's "30 min" into "13.6" after a switch to kg.
+        if (setKindOf(exName) === "cardio") {
+          const d = parseFloat(set.reps) || 0;
+          const dist = su === unit || !d ? d : Math.round(d * (unit === "kg" ? 1.609344 : 1 / 1.609344) * 100) / 100;
+          // Strings, like every other set value: "Use last" writes these straight into the set.
+          return { w: set.weight || 0, r: dist ? String(dist) : (set.reps || 0) };
+        }
         return { w: cvt(set.weight||0, su, unit), r: set.reps||0 };
       }
     }
@@ -5696,7 +5705,7 @@ export function aiAuthHeaders() {
 }
 
 
-export { trainedForAWeek, nextReviewLabel, buildCoachContext, daysSinceMuscleTrained, computeBodyBatteryTimeline, computeBodyBattery, freshRecovery, muscleReadiness, markSettingsEdit, trainingLoadRatio, weeklyLoadComparison, strengthScoreHistory, readRecoveryFrom, recoveryVerdict, postWorkoutPayload, epley1RM, calc1RM, getSetPRTypes, suggestNextSet, detectDeloadNeeded, dominantSource, sessionVolume, workingDone, progSetCount, stripProgramPlug, sessionWins, topSet, alreadyWroteHealth, markWroteHealth, plateColor, readWorkoutHeartRate, writeWorkoutToHealth, attachWorkoutHr, backfillMissingHr, recoveryTimeHours, sb }; // for the sim harness — pure functions
+export { getPrev, trainedForAWeek, nextReviewLabel, buildCoachContext, daysSinceMuscleTrained, computeBodyBatteryTimeline, computeBodyBattery, freshRecovery, muscleReadiness, markSettingsEdit, trainingLoadRatio, weeklyLoadComparison, strengthScoreHistory, readRecoveryFrom, recoveryVerdict, postWorkoutPayload, epley1RM, calc1RM, getSetPRTypes, suggestNextSet, detectDeloadNeeded, dominantSource, sessionVolume, workingDone, progSetCount, stripProgramPlug, sessionWins, topSet, alreadyWroteHealth, markWroteHealth, plateColor, readWorkoutHeartRate, writeWorkoutToHealth, attachWorkoutHr, backfillMissingHr, recoveryTimeHours, sb }; // for the sim harness — pure functions
 
 
 export { historySetsSummary, exerciseProgressed, getExerciseTrend, loadIncrement, parseRepRange } from "./engine/workout.js";
