@@ -239,11 +239,28 @@ function sessionWins(session, store, sid, unit = "lbs") {
       if (!done.length) continue;
       const prev = getLastExerciseSession(store, ex.name, sid);
       if (!prev) continue;   // a first time is not a win to report (the list drops "first" anyway)
-      const sum = (arr, k) => arr.reduce((t, x) => t + (x[k] || 0), 0);
+      // Sums ROUNDED before comparing (1.1 + 2.2 mi is 3.3000000000000003 in floats, which read
+      // "+0 mi" against a 3.3 mi run), and a gain that rounds to nothing is not a win.
+      const r2 = x => Math.round(x * 100) / 100;
+      const sum = (arr, k) => r2(arr.reduce((t, x) => t + (x[k] || 0), 0));
       if (kind === "cardio") {
-        const dist = sum(done, "r"), mins = sum(done, "w"), pDist = sum(prev.sets, "r"), pMins = sum(prev.sets, "w");
-        if (dist > pDist && pDist >= 0) out.push({ name: ex.name, kind: "distance", d: dist, m: mins, by: Math.round((dist - pDist) * 100) / 100 });
-        else if (dist === pDist && mins > pMins) out.push({ name: ex.name, kind: "duration", d: dist, m: mins, by: Math.round((mins - pMins) * 10) / 10 });
+        // Distance is km in a kg session and mi in a lbs session, so last time's distance is
+        // converted into today's before comparing (3 mi vs 4 km read "+1 km" — audit, Dec 13).
+        const toMi = u => (u === "kg" ? 1 / 1.609344 : 1);
+        const conv = toMi(prev.unit || "lbs") / toMi(unit);
+        const dist = sum(done, "r"), mins = sum(done, "w");
+        const pDist = r2(sum(prev.sets, "r") * conv), pMins = sum(prev.sets, "w");
+        if (dist > 0 && pDist > 0) {
+          // Further wins; at the SAME distance, FASTER wins — more minutes for the same distance is
+          // a slower run, which the first cut reported as "+5 min" (audit, Dec 13).
+          if (r2(dist - pDist) >= 0.01) out.push({ name: ex.name, kind: "distance", d: dist, m: mins, by: r2(dist - pDist) });
+          else if (Math.abs(dist - pDist) < 0.01 && mins > 0 && pMins > 0 && r2(pMins - mins) >= 0.1)
+            out.push({ name: ex.name, kind: "faster", d: dist, m: mins, by: Math.round((pMins - mins) * 10) / 10 });
+        } else if (dist === 0 && pDist === 0 && mins > 0 && r2(mins - pMins) >= 0.1) {
+          // Time only on both sides (a bike or elliptical with no distance): longer is the win.
+          out.push({ name: ex.name, kind: "duration", d: 0, m: mins, by: Math.round((mins - pMins) * 10) / 10 });
+        }
+        // Distance today but none last time (or the reverse): nothing comparable, so no claim.
       } else {
         const best = Math.max(...done.map(x => x.r)), pBest = Math.max(0, ...prev.sets.map(x => x.r));
         if (best > pBest) out.push({ name: ex.name, kind: "hold", s: best, by: best - pBest });
@@ -268,7 +285,7 @@ function sessionWins(session, store, sid, unit = "lbs") {
     else if (now.w === prevTop.w && now.r > prevTop.r) out.push({ name: ex.name, kind: "reps", w: now.w, r: now.r, by: now.r - prevTop.r });
   }
   // Heavier beats more reps beats first-time; biggest jump first within a kind.
-  const rank = { weight: 0, reps: 1, distance: 2, duration: 2, hold: 2, first: 3 };
+  const rank = { weight: 0, reps: 1, distance: 2, faster: 2, duration: 2, hold: 2, first: 3 };
   return out.sort((a, b) => (rank[a.kind] - rank[b.kind]) || ((b.by || 0) - (a.by || 0)));
 }
 
@@ -762,7 +779,7 @@ function weeklyLoadComparison(store, unit = "lbs") {
   const mon = new Date(todayNoon); mon.setDate(mon.getDate() - ((mon.getDay() + 6) % 7));
   const weekStart0 = mon.getTime();
   const weeks = new Array(LOAD_WEEKS).fill(0);   // weeks[0] = last week, weeks[5] = six weeks ago
-  let last7 = 0, sessions7 = 0, baseSessions = 0, earliestWeek = -1;
+  let last7 = 0, sessions7 = 0, baseSessions = 0, earliestWeek = -1, nonLift7 = false;
   for (const [dk, day] of Object.entries(hist)) {
     const ts = new Date(dk + "T12:00:00").getTime();
     if (isNaN(ts)) continue;
@@ -771,6 +788,11 @@ function weeklyLoadComparison(store, unit = "lbs") {
     const wIdx = ts < weekStart0 ? Math.floor(Math.round((weekStart0 - ts) / 864e5 - 1) / 7) : -1;
     for (const sess of Object.values(day || {})) {
       const v = cvt(sessionVolume(sess), sess.unit || "lbs", unit);
+      // A run or a plank day is still a SESSION in the last 7 days, even though it adds no lifting
+      // volume — "0 lbs · 0 sessions" over a week of three runs was false (audit, Dec 13).
+      if (age <= 6 && !(v > 0) && (sess.exercises || []).some(e => (e.sets || []).some(st => st.done && st.type !== "warmup"))) {
+        sessions7++; nonLift7 = true;
+      }
       if (!(v > 0)) continue;
       if (age <= 6) { last7 += v; sessions7++; }
       if (wIdx >= 0 && wIdx < LOAD_WEEKS) { weeks[wIdx] += v; baseSessions++; earliestWeek = Math.max(earliestWeek, wIdx); }
@@ -788,7 +810,7 @@ function weeklyLoadComparison(store, unit = "lbs") {
     pct <= 15  ? { status: "usual",       label: "About your usual",        note: "Right in line with your typical week." } :
     pct < 40   ? { status: "heavier",     label: "Heavier than usual",      note: "More than your typical week." } :
                  { status: "muchHeavier", label: "Much heavier than usual", note: "A big week. Fine now and then — if it keeps up, plan a lighter one." };
-  return { last7: Math.round(last7), sessions7, usualWeek: Math.round(usualWeek), weeksCounted: counted, pct, ...band };
+  return { last7: Math.round(last7), sessions7, nonLift7, usualWeek: Math.round(usualWeek), weeksCounted: counted, pct, ...band };
 }
 
 // ACUTE : CHRONIC WORKLOAD RATIO — Garmin's "training load", and the best-established

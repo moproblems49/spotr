@@ -1640,7 +1640,12 @@ async function readRecoveryFrom(H, now) {
   // them as early-warning). Report last night vs a 30-day median so it's personal, not absolute.
   try {
     const sigStartIso = new Date(now.getTime() - 1000 * 60 * 60 * 24 * 30).toISOString();
-    const lastNightMs = now.getTime() - 1000 * 60 * 60 * 24;
+    // "Last night" = a reading that ENDED after 18:00 yesterday. A rolling 24h window dated by
+    // the end time still caught the night BEFORE last on any morning opened earlier than
+    // yesterday's wake (audit, Dec 13: Mo's 09:00-ending elevated night showed until 09:01 the
+    // next day). Anchored to the clock instead, so a morning read can only see the night just gone.
+    const cut = new Date(now.getTime()); cut.setDate(cut.getDate() - 1); cut.setHours(18, 0, 0, 0);
+    const lastNightMs = cut.getTime();
     for (const [dt, key] of [["respiratoryRate", "resp"], ["appleSleepingWristTemperature", "wristTemp"]]) {
       const rr = await H.readSamples({ dataType: dt, startDate: sigStartIso, endDate: endIso, limit: 1000 });
       // Dated by when the reading ENDS: a sleeping wrist temperature is stamped from bedtime, so

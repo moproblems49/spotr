@@ -55,5 +55,14 @@ NOW = new RealDate(2026, 11, 12, 15).getTime();
 const dec12 = weeklyLoadComparison(store, "lbs");
 check("Dec 12: 3 sessions, 76,915 lbs in the last 7 days", dec12 && dec12.sessions7 === 3 && dec12.last7 === 76915, JSON.stringify(dec12));
 check("[control] no baseline -> no box", weeklyLoadComparison({ history: { "2026-12-10": history["2026-12-09"] } }, "lbs") === null);
+{
+  // A week of runs is still sessions (audit, Dec 13: it read "0 lbs · 0 sessions").
+  NOW = new RealDate(2026, 11, 12, 15).getTime();
+  const h2 = { ...history };
+  for (const ago of [1, 3]) { const d = new RealDate(NOW); d.setDate(d.getDate() - ago);
+    const k = key(d); h2[k] = { ...(h2[k] || {}), [`run${ago}`]: { unit: "lbs", exercises: [{ name: "Treadmill Run", sets: [{ weight: "30", reps: "3", done: true, type: "normal" }] }] } }; }
+  const r = weeklyLoadComparison({ history: h2 }, "lbs");
+  check("runs count as sessions in the last 7 days, not as volume", r && r.sessions7 === 5 && r.last7 === 76915 && r.nonLift7 === true, JSON.stringify(r));
+}
 console.log(fails ? `FAIL all (${fails})` : "PASS all");
 process.exit(fails ? 1 : 0);

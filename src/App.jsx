@@ -1,4 +1,4 @@
-// v178091717135
+// v178091717136
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -569,8 +569,12 @@ const sb = (() => {
         // shouldn't block the queue forever)
       }
     }
-    writeQueue(remaining);
-    return { flushed, remaining: remaining.length };
+    // Keep anything QUEUED WHILE THIS FLUSH WAS AWAITING. Writing `remaining` back over the queue
+    // erased those writes (audit, Dec 13: a PR saved offline during a reconnect flush was lost).
+    const seen = new Set(q.map(i => JSON.stringify(i)));
+    const added = readQueue().filter(i => !seen.has(JSON.stringify(i)));
+    writeQueue([...remaining, ...added]);
+    return { flushed, remaining: remaining.length + added.length };
   }
 
   const queuedCount = () => readQueue().length;
@@ -3908,7 +3912,8 @@ function MuscleHeatmap({ store, setStore, currentUserId, token, unit = "lbs", C 
                 const wl = weeklyLoadComparison(store, store.unit || "lbs");
                 if (!wl) return null;
                 const u = store.unit || "lbs";
-                const fmtV = v => v >= 100000 ? `${Math.round(v / 1000)}k` : v >= 1000 ? `${(v / 1000).toFixed(1)}k` : `${v}`;
+                // 99,960 must not print "100.0k" beside 100,000's "100k" (audit, Dec 13).
+                const fmtV = v => v >= 99950 ? `${Math.round(v / 1000)}k` : v >= 1000 ? `${(v / 1000).toFixed(1)}k` : `${v}`;
                 // Earned colour only at the ends: a much heavier week in gold (worth noticing), the
                 // rest neutral. Green/red would read as good/bad, and a light week is not "bad".
                 const col = wl.status === "muchHeavier" ? C.gold : C.text;
@@ -3936,7 +3941,7 @@ function MuscleHeatmap({ store, setStore, currentUserId, token, unit = "lbs", C 
                       <div style={{ position:"absolute", inset:0, borderRadius:3, background: wl.status === "muchHeavier" ? C.gold : C.sub, transformOrigin:"left center", transform:`scaleX(${Math.min(1, wl.last7 / top)})` }}/>
                       <div style={{ position:"absolute", left:`calc(${Math.min(1, wl.usualWeek / top) * 100}% - 1px)`, top:-3, width:2, height:12, borderRadius:1, background:C.text }}/>
                     </div>
-                    <div style={{ fontSize:10, color:C.muted, lineHeight:1.4 }}>{wl.note}</div>
+                    <div style={{ fontSize:10, color:C.muted, lineHeight:1.4 }}>{wl.note}{wl.nonLift7 ? " Lifting volume only — runs and holds aren't counted." : ""}</div>
                   </div>
                 );
               })()}
@@ -14174,7 +14179,7 @@ function WorkoutTracker({ store, setStore, onShareWorkout, onSaveWorkout, onSave
                             <div style={{ minWidth:0, flex:1 }}>
                               <span style={{ fontSize:13, color:"#fff", fontWeight:500 }}>{w.name}</span>
                               <div style={{ fontSize:10, fontFamily:MONO, color:"rgba(255,255,255,0.4)", marginTop:1 }}>
-                                {w.kind === "distance" || w.kind === "duration"
+                                {w.kind === "distance" || w.kind === "duration" || w.kind === "faster"
                                   ? `${w.m} min${w.d ? ` · ${w.d} ${unit === "kg" ? "km" : "mi"}` : ""}`
                                   : w.kind === "hold" ? `${w.s}s hold`
                                   : w.w ? `${w.w}${unit} × ${w.r}` : `${w.r} reps`}
@@ -14184,6 +14189,7 @@ function WorkoutTracker({ store, setStore, onShareWorkout, onSaveWorkout, onSave
                               {w.kind === "weight" ? `+${w.by}${unit}`
                                 : w.kind === "distance" ? `+${w.by} ${unit === "kg" ? "km" : "mi"}`
                                 : w.kind === "duration" ? `+${w.by} min`
+                                : w.kind === "faster" ? `${w.by} min faster`
                                 : w.kind === "hold" ? `+${w.by}s`
                                 : `+${w.by} rep${w.by === 1 ? "" : "s"}`}
                             </span>

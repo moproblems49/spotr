@@ -138,9 +138,25 @@ check("[cardio] a run is never a weight/reps win", !cw.some(w => /Treadmill|Plan
 check("[cardio] a longer run is a DISTANCE win (+0.3 mi)", run && run.kind === "distance" && run.by === 0.3, JSON.stringify(run));
 check("[cardio] a longer plank is a HOLD win (+15s)", plank && plank.kind === "hold" && plank.by === 15, JSON.stringify(plank));
 check("[cardio][control] the lift beside them still wins on weight", cw[0].name === "Barbell Bench Press" && cw[0].kind === "weight" && cw[0].by === 10, JSON.stringify(cw));
-// Same distance, more minutes: a duration win. Shorter or slower: nothing.
-const sameDist = sessionWins(sess([{ name: "Treadmill Run", sets: [set(18, 1.2)] }]), cStore, null, "lbs");
-check("[cardio] same distance for longer is a DURATION win", sameDist[0]?.kind === "duration" && sameDist[0]?.by === 3, JSON.stringify(sameDist));
+// Same distance: FASTER is the win (audit, Dec 13: the first cut called a slower run "+3 min").
+const slower = sessionWins(sess([{ name: "Treadmill Run", sets: [set(18, 1.2)] }]), cStore, null, "lbs");
+check("[cardio] the same distance SLOWER is not a win", slower.length === 0, JSON.stringify(slower));
+const faster = sessionWins(sess([{ name: "Treadmill Run", sets: [set(12, 1.2)] }]), cStore, null, "lbs");
+check("[cardio] the same distance FASTER is a win (3 min faster)", faster[0]?.kind === "faster" && faster[0]?.by === 3, JSON.stringify(faster));
+// Float sums: 1.1 + 2.2 mi is 3.3 mi, the same as last time's 3.3 — no "+0 mi" win, no 3.3000000000000003.
+const fStore = { history: hist("2026-07-20", "f1", [{ name: "Treadmill Run", sets: [set(25, 3.3)] }]) };
+const fl = sessionWins(sess([{ name: "Treadmill Run", sets: [set(10, 1.1), set(15, 2.2)] }]), fStore, null, "lbs");
+check("[cardio] 1.1 + 2.2 mi equals 3.3 mi (no '+0 mi' win)", fl.length === 0, JSON.stringify(fl));
+// Units: last time 3 mi (a lbs session), today 4 km (a kg session) is LESS distance, not "+1 km".
+const uStore = { history: hist("2026-07-20", "u1", [{ name: "Treadmill Run", sets: [set(25, 3)] }]) };
+const km = sessionWins(sess([{ name: "Treadmill Run", sets: [set(25, 4)] }]), uStore, null, "kg");
+check("[cardio] 4 km today vs 3 mi last time is not a win", km.length === 0, JSON.stringify(km));
+const km6 = sessionWins(sess([{ name: "Treadmill Run", sets: [set(30, 5.5)] }]), uStore, null, "kg");
+check("[cardio] 5.5 km today vs 3 mi (4.83 km) IS further", km6[0]?.kind === "distance" && Math.abs(km6[0].by - 0.67) < 0.02, JSON.stringify(km6));
+// Time only last time, distance today: nothing comparable, so no win.
+const tStore = { history: hist("2026-07-20", "t1", [{ name: "Treadmill Run", sets: [set(30, 0)] }]) };
+const tw = sessionWins(sess([{ name: "Treadmill Run", sets: [set(10, 1)] }]), tStore, null, "lbs");
+check("[cardio] distance today vs time-only last time is not a win", tw.length === 0, JSON.stringify(tw));
 const worseC = sessionWins(sess([{ name: "Treadmill Run", sets: [set(10, 1.0)] }, { name: "Plank", sets: [set(0, 30)] }]), cStore, null, "lbs");
 check("[cardio] a shorter run and a shorter plank are not wins", worseC.length === 0, JSON.stringify(worseC));
 

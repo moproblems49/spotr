@@ -68,5 +68,20 @@ async function replay(steps) {
 }
 check("POST 200, DELETE, POST 200 offline ends on the 200, not the delete", (await replay([200, "DEL", 200])) === 200);
 check("200, 180, 200 offline ends on 200", (await replay([200, 180, 200])) === 200);
+{
+  // A write queued WHILE a flush is awaiting must survive it (audit, Dec 13).
+  localStorage.removeItem("seshd_write_queue"); online = false; sent.length = 0;
+  await sb.queueWrite(...PR(200), "tok");
+  online = true;
+  let injected = false;
+  const realFetch = global.fetch;
+  global.fetch = window.fetch = async (url, opts = {}) => {
+    if (!injected) { injected = true; online = false; await sb.queueWrite(...PR(215), "tok"); online = true; }
+    return realFetch(url, opts);
+  };
+  await sb.flushWriteQueue("tok");
+  global.fetch = window.fetch = realFetch;
+  check("a PR queued during a flush is still queued afterwards", Q().some(i => /"weight_lbs":215/.test(i.body || "")), JSON.stringify(Q()));
+}
 console.log(fails ? `FAIL all (${fails})` : "PASS all");
 process.exit(fails ? 1 : 0);

@@ -40,5 +40,13 @@ const normal = Array.from({ length: 25 }, (_, i) => night(i + 4, 33.0));
   check("last night's reading counts even when read in the evening", out && out.wristTemp === 34.2, JSON.stringify(out && { t: out.wristTemp }));
   check("[control] and it is compared to the 30-day normal", out && out.wristTempBaseline === 33, JSON.stringify(out && { b: out.wristTempBaseline }));
 }
+{
+  // Audit, Dec 13: elevated night ended 09:00 yesterday, nothing last night, read at 07:30 today —
+  // a rolling 24h window still treated the night before last as "last night".
+  const MORNING = new Date(2026, 11, 10, 7, 30).getTime();
+  const nb = { value: "34.2", startDate: iso(new Date(2026, 11, 9, 1).getTime()), endDate: iso(new Date(2026, 11, 9, 9).getTime()) };
+  const out = await readRecoveryFrom(H([nb, ...normal]), new Date(MORNING));
+  check("a morning read does not report the night before last", out && out.wristTemp == null, JSON.stringify(out && { t: out.wristTemp }));
+}
 console.log(fails ? `FAIL all (${fails})` : "PASS all");
 process.exit(fails ? 1 : 0);
