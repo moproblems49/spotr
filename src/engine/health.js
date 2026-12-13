@@ -499,7 +499,7 @@ function computeBodyBattery(store) {
       // measured, at 05:00 with a session finishing at 11:00 the headline already read 50 with
       // workoutDrain 16. Reachable through device-clock skew, and certainly through a legacy
       // guest row with no finishedAt, which anchors to local NOON and so drains from midnight.
-      // Same guard trainingLoadRatio needed, for the same reason.
+      // Same guard the old acute:chronic ratio needed, for the same reason.
       if (endMs > now.getTime()) continue;
       workoutDrain += d;
       // `Math.max(endMs, endMs + 1)` — a 1ms extension that is always taken — pushed the span into

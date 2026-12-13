@@ -813,78 +813,6 @@ function weeklyLoadComparison(store, unit = "lbs") {
   return { last7: Math.round(last7), sessions7, nonLift7, usualWeek: Math.round(usualWeek), weeksCounted: counted, pct, ...band };
 }
 
-// ACUTE : CHRONIC WORKLOAD RATIO — Garmin's "training load", and the best-established
-// injury-risk signal in sports science. It compares what you've done THIS week against what your
-// body is conditioned for (the 28-day average). A sharp spike is what hurts people, not hard
-// training per se.
-//
-// Load is session volume normalised to one unit. Absolute magnitude doesn't matter — this is a
-// ratio of a lifter against their own history, so bodyweight/exercise selection cancel out.
-//
-// Returns null rather than a misleading number when there isn't enough history to mean anything:
-// the chronic average is the denominator, and four sessions spread over ten days is not a
-// "28-day average". Bands are the standard ones (0.8 / 1.3 / 1.5).
-// Guards. These exist to make the function REFUSE rather than mislead, and the first version of
-// them was defeated by a single old row: `oldestMs` was taken over ALL history while the sums came
-// only from the 28-day window, so six sessions on ONE day plus one row from 400 days ago passed
-// every check and returned "4.00 — Spike — this is where injuries happen". A confident red injury
-// warning computed from one training day is the worst failure this screen can have, and anyone
-// with imported history who comes back from a break hits it. So the checks now all look INSIDE
-// the window, and the chronic baseline must have older days in it to be a baseline at all.
-const ACWR_MIN_SESSIONS = 6;      // ...in the 28-day window
-
-const ACWR_MIN_DAYS = 4;          // ...spread over at least this many distinct days
-
-const ACWR_MIN_OLDER_DAYS = 2;    // ...at least this many of them OUTSIDE the acute week
-
-function trainingLoadRatio(store, unit = "lbs") {
-  const hist = store?.history || {};
-  // Bucket by CALENDAR DAY, not by elapsed milliseconds. Anchoring both ends at local noon makes
-  // today = 0 and yesterday = 1 whatever the clock says; the previous version compared a noon
-  // timestamp against `Date.now()`, so before local noon today's own session had a NEGATIVE age
-  // and was silently dropped by the future-date guard — the ratio ignored the morning workout that
-  // most changes it, then jumped a band at 12:00 with no new data. Noon anchoring also absorbs DST
-  // (a 23- or 25-hour day still rounds to one day apart).
-  const nd = new Date();
-  const todayNoon = new Date(nd.getFullYear(), nd.getMonth(), nd.getDate(), 12).getTime();
-  const dayMs = 864e5;
-  let acute = 0, chronic = 0, sessions28 = 0;
-  const daysInWindow = new Set(), olderDays = new Set();
-  for (const [dk, day] of Object.entries(hist)) {
-    const ts = new Date(dk + "T12:00:00").getTime();
-    if (isNaN(ts)) continue;
-    const ageDays = Math.round((todayNoon - ts) / dayMs);
-    // ★ THE WINDOW BOUNDS ARE INCLUSIVE, SO THE LAST DAY MUST BE N-1, NOT N. `> 28` admitted
-    // TWENTY-NINE days (0..28) into a window divided by 28, and `<= 7` admitted EIGHT days
-    // (0..7) into one divided by 7 — so both halves were inflated and the ratio was biased
-    // HIGH by ~10%. Measured before the fix: identical training every day for five weeks read
-    // `ratio 1.10, acutePerDay 1143, chronicPerDay 1036, sessions28 29` where a true acute-to-
-    // chronic ratio is 1.00 by definition. That is not cosmetic — the bands are 0.8/1.3/1.5 and
-    // this number exists to change what someone does, so a true 1.19 read as 1.31 ("Ramping
-    // up") and a true ~1.37 read as >1.5 ("Spike — this is where injuries happen").
-    if (ageDays < 0 || ageDays > 27) continue;      // future-dated rows and anything older
-    let dayHadVolume = false;
-    for (const sess of Object.values(day || {})) {
-      const v = cvt(sessionVolume(sess), sess.unit || "lbs", unit);
-      if (v <= 0) continue;
-      chronic += v; sessions28++; dayHadVolume = true;
-      if (ageDays <= 6) acute += v;
-    }
-    if (dayHadVolume) { daysInWindow.add(ageDays); if (ageDays > 6) olderDays.add(ageDays); }
-  }
-  if (sessions28 < ACWR_MIN_SESSIONS || daysInWindow.size < ACWR_MIN_DAYS
-      || olderDays.size < ACWR_MIN_OLDER_DAYS || chronic <= 0) return null;
-  const acutePerDay = acute / 7;
-  const chronicPerDay = chronic / 28;
-  if (chronicPerDay <= 0) return null;
-  const ratio = Math.round((acutePerDay / chronicPerDay) * 100) / 100;
-  const band =
-    ratio < 0.8 ? { status: "low",     label: "Detraining",  note: "Well under your usual load — an easy week is fine, but a longer dip loses fitness." } :
-    ratio <= 1.3 ? { status: "optimal", label: "Sweet spot",  note: "This week matches what your body is conditioned for." } :
-    ratio <= 1.5 ? { status: "caution", label: "Ramping up",  note: "Noticeably above your usual — fine briefly, worth easing if it holds." } :
-                   { status: "high",    label: "Spike",       note: "Well above what you're conditioned for. This is where injuries happen." };
-  return { ratio, acutePerDay: Math.round(acutePerDay), chronicPerDay: Math.round(chronicPerDay), sessions28, ...band };
-}
 
 // ★ ONE LINE THAT SUMMARISES AN EXERCISE'S WORKING SETS, AND IT MUST NOT INVENT A STRAIGHT SET.
 // History printed `${count} × ${firstSet.reps} reps · ${topWeight}`, so 185×8, 155×10 (drop),
@@ -931,4 +859,4 @@ function historySetsSummary(sets, unit = "lbs", cap = 4, kind = false) {
   return anyW ? `${shown.join(" · ")}${more} ${unit}` : `${shown.join(" · ")}${more} reps`;
 }
 
-export { historySetsSummary, STALL_WINDOW_DAYS, ACWR_MIN_DAYS, ACWR_MIN_OLDER_DAYS, ACWR_MIN_SESSIONS, bestPair, exerciseProgressed, getExerciseSessions, getExerciseTrend, loadIncrement, parseRepRange, plateStep, topSet, calc1RM, detectDeloadNeeded, epley1RM, getLastExerciseSession, getSetPRTypes, historyMaxPRs, isOneSidedBarbell, matchesSession, postWorkoutPayload, progSetCount, progSetsReps, sessionPRNames, sessionVolume, sessionWins, suggestNextSet, trainingLoadRatio, weeklyLoadComparison };
+export { historySetsSummary, STALL_WINDOW_DAYS, bestPair, exerciseProgressed, getExerciseSessions, getExerciseTrend, loadIncrement, parseRepRange, plateStep, topSet, calc1RM, detectDeloadNeeded, epley1RM, getLastExerciseSession, getSetPRTypes, historyMaxPRs, isOneSidedBarbell, matchesSession, postWorkoutPayload, progSetCount, progSetsReps, sessionPRNames, sessionVolume, sessionWins, suggestNextSet, weeklyLoadComparison };

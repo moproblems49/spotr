@@ -37,8 +37,8 @@ const ex = (name, sets, weight, reps) => ({ name,
   sets: Array.from({ length: sets }, () => ({ weight: String(weight), reps: String(reps), done: true })) });
 
 // One rotating 4-day split. The last three sessions are what paint the map; the older four weeks
-// exist so trainingLoadRatio has enough history to return a real number instead of null — it needs
-// >= 6 sessions over >= 4 distinct days with >= 2 outside the acute week, and a >= 21-day span.
+// exist so the Training Load box (weeklyLoadComparison) has a baseline — it needs >= 3 counted
+// weeks and >= 4 sessions before it shows anything.
 const PUSH = () => [ex("Barbell Bench Press", 5, 185, 5), ex("Overhead Press (Barbell)", 4, 115, 6),
                     ex("Cable Fly", 4, 40, 12), ex("Incline DB Press", 4, 70, 8),
                     ex("Tricep Rope Pushdown", 4, 60, 10), ex("Lateral Raises (Cable)", 3, 20, 15)];
