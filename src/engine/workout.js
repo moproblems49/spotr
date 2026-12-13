@@ -780,6 +780,10 @@ function weeklyLoadComparison(store, unit = "lbs") {
   const weekStart0 = mon.getTime();
   const weeks = new Array(LOAD_WEEKS).fill(0);   // weeks[0] = last week, weeks[5] = six weeks ago
   let last7 = 0, sessions7 = 0, baseSessions = 0, earliestWeek = -1, nonLift7 = false;
+  // Working-set counts on the same windows, for a bodyweight-only lifter (pull-ups, push-ups, dips),
+  // whose lifting VOLUME is 0 every week — so the box never appeared for them (Dec 13).
+  const weeksS = new Array(LOAD_WEEKS).fill(0);
+  let last7S = 0, sessions7S = 0, baseSessionsS = 0, earliestWeekS = -1;
   for (const [dk, day] of Object.entries(hist)) {
     const ts = new Date(dk + "T12:00:00").getTime();
     if (isNaN(ts)) continue;
@@ -788,6 +792,13 @@ function weeklyLoadComparison(store, unit = "lbs") {
     const wIdx = ts < weekStart0 ? Math.floor(Math.round((weekStart0 - ts) / 864e5 - 1) / 7) : -1;
     for (const sess of Object.values(day || {})) {
       const v = cvt(sessionVolume(sess), sess.unit || "lbs", unit);
+      const nSets = (sess.exercises || []).reduce((t, e) => setKindOf(e.name) === "cardio" ? t
+        : t + (e.sets || []).filter(st => (st.done === true || (st.done === undefined && parseFloat(st.reps) > 0)) && st.type !== "warmup").length, 0);
+      if (nSets > 0) {
+        if (age <= 6) { last7S += nSets; sessions7S++; }
+        if (wIdx >= 0 && wIdx < LOAD_WEEKS) { weeksS[wIdx] += nSets; baseSessionsS++; earliestWeekS = Math.max(earliestWeekS, wIdx); }
+        else if (wIdx >= LOAD_WEEKS) earliestWeekS = LOAD_WEEKS - 1;
+      }
       // A run or a plank day is still a SESSION in the last 7 days, even though it adds no lifting
       // volume — "0 lbs · 0 sessions" over a week of three runs was false (audit, Dec 13).
       if (age <= 6 && !(v > 0) && (sess.exercises || []).some(e => (e.sets || []).some(st => st.done && st.type !== "warmup"))) {
@@ -798,6 +809,14 @@ function weeklyLoadComparison(store, unit = "lbs") {
       if (wIdx >= 0 && wIdx < LOAD_WEEKS) { weeks[wIdx] += v; baseSessions++; earliestWeek = Math.max(earliestWeek, wIdx); }
       else if (wIdx >= LOAD_WEEKS) earliestWeek = LOAD_WEEKS - 1;   // history older than the window: count all six
     }
+  }
+  // Sets only when there is NO lifting volume anywhere in the window, so a mixed lifter stays on
+  // volume and one set of pull-ups can never switch the box's measure under them. Runs still count
+  // as sessions (sessions7 already includes them).
+  const bySets = earliestWeek < 0 && !(last7 > 0) && earliestWeekS >= 0;
+  if (bySets) {
+    last7 = last7S; baseSessions = baseSessionsS; earliestWeek = earliestWeekS;
+    for (let i = 0; i < LOAD_WEEKS; i++) weeks[i] = weeksS[i];
   }
   const counted = earliestWeek + 1;
   if (counted < 3 || baseSessions < 4) return null;
@@ -810,7 +829,7 @@ function weeklyLoadComparison(store, unit = "lbs") {
     pct <= 15  ? { status: "usual",       label: "About your usual",        note: "Right in line with your typical week." } :
     pct < 40   ? { status: "heavier",     label: "Heavier than usual",      note: "More than your typical week." } :
                  { status: "muchHeavier", label: "Much heavier than usual", note: "A big week. Fine now and then — if it keeps up, plan a lighter one." };
-  return { last7: Math.round(last7), sessions7, nonLift7, usualWeek: Math.round(usualWeek), weeksCounted: counted, pct, ...band };
+  return { last7: Math.round(last7), sessions7, nonLift7, usualWeek: Math.round(usualWeek), weeksCounted: counted, pct, measure: bySets ? "sets" : "volume", ...band };
 }
 
 

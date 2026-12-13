@@ -64,5 +64,28 @@ check("[control] no baseline -> no box", weeklyLoadComparison({ history: { "2026
   const r = weeklyLoadComparison({ history: h2 }, "lbs");
   check("runs count as sessions in the last 7 days, not as volume", r && r.sessions7 === 5 && r.last7 === 76915 && r.nonLift7 === true, JSON.stringify(r));
 }
+// BODYWEIGHT-ONLY LIFTERS GET THE BOX, IN SETS (Dec 13). Their volume is 0 every week, so the box
+// never appeared. Fixture: pull-ups + push-ups, 3 days a week for 5 weeks, then a bigger last week.
+{
+  NOW = new RealDate(2026, 11, 12, 15).getTime();
+  const bw = (n) => ({ unit: "lbs", exercises: [
+    { name: "Pull-Up", sets: Array.from({ length: n }, () => ({ weight: "", reps: "8", done: true, type: "normal" })) },
+    { name: "Push-Up", sets: Array.from({ length: n }, () => ({ weight: "", reps: "20", done: true, type: "normal" })) }] });
+  const h = {};
+  for (let w = 1; w <= 5; w++) for (const off of [0, 2, 4]) {
+    const d = new RealDate(2026, 11, 7 - 7 * w + off, 12); h[key(d)] = { [`b${w}${off}`]: bw(3) };   // 6 sets/session, 18/week
+  }
+  for (const day of [8, 10, 12]) h[key(new RealDate(2026, 11, day, 12))] = { [`n${day}`]: bw(5) };  // 10 sets/session
+  const r = weeklyLoadComparison({ history: h }, "lbs");
+  check("[bw] a bodyweight-only lifter gets the box", !!r, JSON.stringify(r));
+  check("[bw] measured in sets", r && r.measure === "sets", JSON.stringify(r));
+  check("[bw] usual week is 18 sets, last 7 days 30", r && r.usualWeek === 18 && r.last7 === 30 && r.sessions7 === 3, JSON.stringify(r));
+  check("[bw] 30 vs 18 reads much heavier", r && r.status === "muchHeavier", r && r.status);
+  // One weighted set anywhere keeps a lifter on volume, so the measure can't flip under them.
+  const h2 = JSON.parse(JSON.stringify(h)); h2["2026-12-11"] = { w: { unit: "lbs", exercises: [{ name: "Barbell Bench Press", sets: [{ weight: "135", reps: "5", done: true }] }] } };
+  const r2 = weeklyLoadComparison({ history: h2 }, "lbs");
+  check("[bw] a lifter with any lifting volume stays on volume", !r2 || r2.measure === "volume", JSON.stringify(r2));
+  check("[control] Mo's real history is still volume", weeklyLoadComparison(store, "lbs")?.measure === "volume");
+}
 console.log(fails ? `FAIL all (${fails})` : "PASS all");
 process.exit(fails ? 1 : 0);

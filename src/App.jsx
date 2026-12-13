@@ -1,4 +1,4 @@
-// v178091717140
+// v178091717141
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -3911,7 +3911,8 @@ function MuscleHeatmap({ store, setStore, currentUserId, token, unit = "lbs", C 
               {(() => {
                 const wl = weeklyLoadComparison(store, store.unit || "lbs");
                 if (!wl) return null;
-                const u = store.unit || "lbs";
+                // A bodyweight-only lifter is compared on working SETS (their volume is always 0).
+                const u = wl.measure === "sets" ? "sets" : (store.unit || "lbs");
                 // 99,960 must not print "100.0k" beside 100,000's "100k" (audit, Dec 13).
                 const fmtV = v => v >= 99950 ? `${Math.round(v / 1000)}k` : v >= 1000 ? `${(v / 1000).toFixed(1)}k` : `${v}`;
                 // Earned colour only at the ends: a much heavier week in gold (worth noticing), the
@@ -3941,7 +3942,7 @@ function MuscleHeatmap({ store, setStore, currentUserId, token, unit = "lbs", C 
                       <div style={{ position:"absolute", inset:0, borderRadius:3, background: wl.status === "muchHeavier" ? C.gold : C.sub, transformOrigin:"left center", transform:`scaleX(${Math.min(1, wl.last7 / top)})` }}/>
                       <div style={{ position:"absolute", left:`calc(${Math.min(1, wl.usualWeek / top) * 100}% - 1px)`, top:-3, width:2, height:12, borderRadius:1, background:C.text }}/>
                     </div>
-                    <div style={{ fontSize:10, color:C.muted, lineHeight:1.4 }}>{wl.note}{wl.nonLift7 ? " Lifting volume only — runs and holds aren't counted." : ""}</div>
+                    <div style={{ fontSize:10, color:C.muted, lineHeight:1.4 }}>{wl.note}{wl.measure === "sets" ? " Counted in working sets, since your lifts are bodyweight." : wl.nonLift7 ? " Lifting volume only — runs and holds aren't counted." : ""}</div>
                   </div>
                 );
               })()}
