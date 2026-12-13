@@ -1,4 +1,4 @@
-// v178091717136
+// v178091717137
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -19521,6 +19521,18 @@ export function EdgeSwipeBack({ onBack, children, style }) {
   );
 }
 
+// "Most trained" on the Monday recap groups muscles the way a lifter says them. Legs were four
+// separate muscles (quads, hamstrings, glutes, calves) while core was one, so a week of ~30 leg
+// sets lost to ~14 core sets. Cardio/Yoga are not muscle groups and never win.
+const RECAP_GROUP = { Quads:"Legs", Quadriceps:"Legs", Hamstrings:"Legs", Hamstring:"Legs", Glutes:"Legs", Calves:"Legs",
+  Biceps:"Arms", Triceps:"Arms", Forearms:"Arms", "Rear Delts":"Shoulders", RearDelts:"Shoulders", "Front Delts":"Shoulders",
+  Lats:"Back", Traps:"Back", "Lower Back":"Back", LowerBack:"Back", Abs:"Core", Obliques:"Core" };
+export function recapGroupOf(m) {
+  if (!m) return null;
+  const k = String(m).split("/")[0].trim();
+  if (k === "Cardio" || k === "Yoga") return null;
+  return RECAP_GROUP[k] || k;
+}
 function AppInner() {
   // ── Auth state ──────────────────────────────────────────────────
   const [session, setSession] = useState(loadSession);
@@ -20198,7 +20210,7 @@ function AppInner() {
           for (const ex of (sess.exercises || [])) {
             const done = (ex.sets || []).filter(s => (s.done === true || (s.done === undefined && parseFloat(s.reps) > 0)) && s.type !== "warmup");
             if (isLiftExercise(ex.name)) volume += done.reduce((a, s) => a + (parseFloat(s.weight) || 0) * (parseFloat(s.reps) || 0), 0) * mult;
-            const m = getMuscle(ex.name);
+            const m = recapGroupOf(getMuscle(ex.name));
             if (m && done.length) muscleSets[m] = (muscleSets[m] || 0) + done.length;
           }
         }
