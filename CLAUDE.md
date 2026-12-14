@@ -8398,8 +8398,22 @@ delete sends true, no owned groups → no choice); red-proofed by removing the U
 neither the client's delete loop nor the `delete-account` function touches `reports`. So a deleted
 account's reports stay with the person's link removed — which is what Instagram, Reddit and Discord
 do (keep the moderation record, drop the identity). The earlier "reporter_id CASCADES" line was
-written from memory and was wrong. Trade-off worth knowing: when the REPORTED user deletes their
-account, the report keeps the content id and reason but loses WHO it was about.
+written from memory and was wrong.
+**★ AND REPORTS NOW KEEP THE EVIDENCE (Dec 14 2026, Mo: "do what popular apps do").** A BEFORE
+INSERT trigger, `reports_snapshot_evidence` (SECURITY DEFINER, EXECUTE revoked), fills
+`content_snapshot` (post/group-post caption, image url, workout name; for a reported conversation
+the newest 30 messages BETWEEN THE REPORTER AND THAT PERSON only; the reported profile's
+username/name/bio/avatar), `reported_username`, and `reported_user_ref` — a plain uuid copy with NO
+FK, so it survives the `SET NULL`. Server-side on purpose: the client can neither forge nor omit
+it, and **the trigger derives `reported_user_id` from the post/group post itself**, so a forged
+claim is corrected (proven: a report naming the reporter as the reported user was rewritten to the
+post's author). Each part has its own exception block and the report always lands even if a
+snapshot step fails — the first cut had ONE block and a typo (`m.at` on a jsonb) silently cost the
+message AND profile snapshot together; the probe that caught it is the reason it is now three
+blocks. Clients still have no SELECT on `reports` (verified: `permission denied` as authenticated).
+Known limit: image FILES are still deleted with the account (only their URLs survive), because
+SQL cannot copy storage objects. privacy.html says reports and a copy of the reported content are
+kept, and that deletion is in-app (it used to say "email us, 30 days").
 **Superseded note, kept for the reasoning:** Deleting a group CREATOR's account
 deletes the group and, via `group_posts.group_id`, **every other member's posts in it**. That is
 data loss for other people, not a privacy requirement — privacy only demands the creator's own rows
