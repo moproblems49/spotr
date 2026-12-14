@@ -1,4 +1,4 @@
-// v178091717143
+// v178091717144
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -19025,6 +19025,48 @@ function EditPostModal({ C, post, onSave, onClose }) {
 // session — a persisted Keychain session covers nearly every app open.
 const AuthScreen = lazy(() => import("./lazy/AuthScreen.jsx"));
 
+// One password field for every password box in the app (sign-in, sign-up, set-new-password).
+// Show/hide: switching `type` between "password" and "text" keeps iOS AutoFill and password
+// managers working, which a custom-drawn field would not. The eye takes the press on
+// pointerdown with preventDefault so tapping it does not blur the input and drop the keyboard.
+// `hint` (sign-up and new password only) is "reward early": the 8-character rule shows while
+// you type and turns green once met. Errors still wait for submit, so nothing scolds a half-typed
+// password. Signing in shows no hint, because the rule is about choosing a password, not typing one.
+export function PasswordField({ value, onChange, placeholder, autoComplete, inputStyle, C, hint = false }) {
+  const [shown, setShown] = useState(false);
+  const ok = value.length >= 8;
+  const { marginBottom = 10, ...rest } = inputStyle;
+  return (
+    <div style={{ marginBottom }}>
+      <div style={{ position:"relative" }}>
+        <input value={value} onChange={onChange} placeholder={placeholder}
+          type={shown ? "text" : "password"} autoComplete={autoComplete}
+          autoCapitalize="none" autoCorrect="off" spellCheck={false}
+          style={{ ...rest, marginBottom:0, paddingRight:48 }}/>
+        <button type="button" onPointerDown={e => e.preventDefault()} onClick={() => setShown(v => !v)}
+          aria-label={shown ? "Hide password" : "Show password"} aria-pressed={shown} data-pw-toggle
+          style={{ position:"absolute", top:0, right:0, bottom:0, width:46, background:"none", border:"none",
+            padding:0, cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"center", color:C.sub }}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/>
+            <circle cx="12" cy="12" r="3"/>
+            {shown && <line x1="3" y1="3" x2="21" y2="21"/>}
+          </svg>
+        </button>
+      </div>
+      {hint && (
+        <div data-pw-hint={ok ? "met" : "unmet"} style={{ display:"flex", alignItems:"center", gap:5, marginTop:6, paddingLeft:4,
+          fontSize:12, fontWeight:600, fontFamily:F, color: ok ? C.green : C.sub }}>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            {ok ? <polyline points="20 6 9 17 4 12"/> : <circle cx="12" cy="12" r="8"/>}
+          </svg>
+          At least 8 characters
+        </div>
+      )}
+    </div>
+  );
+}
+
 // Shown after the user opens a password-recovery email link (#type=recovery in the URL hash).
 // The recovery session is already saved at this point; this just sets the new password.
 function NewPasswordScreen({ token, onDone, C }) {
@@ -19073,8 +19115,8 @@ function NewPasswordScreen({ token, onDone, C }) {
       <div style={{ maxWidth:380, width:"100%", margin: typing ? "0 auto" : "auto" }}>
         <h1 style={{ fontSize:28, fontWeight:900, color:C.text, marginBottom:6, letterSpacing:-0.8, fontFamily:F }}>Set a new password</h1>
         <p style={{ fontSize:14, color:C.sub, marginBottom:28, fontFamily:F }}>You're signed in — choose a new password to finish.</p>
-        <input value={pw} onChange={e => setPw(e.target.value)} placeholder="New password" type="password" style={inputStyle} autoComplete="new-password"/>
-        <input value={pw2} onChange={e => setPw2(e.target.value)} placeholder="Repeat new password" type="password" style={inputStyle} autoComplete="new-password"/>
+        <PasswordField value={pw} onChange={e => setPw(e.target.value)} placeholder="New password" inputStyle={inputStyle} autoComplete="new-password" C={C} hint/>
+        <PasswordField value={pw2} onChange={e => setPw2(e.target.value)} placeholder="Repeat new password" inputStyle={inputStyle} autoComplete="new-password" C={C}/>
         {error && <div style={{ fontSize:13, color:C.red, marginBottom:10, textAlign:"center", lineHeight:1.4 }}>{error}</div>}
         <button onClick={submit} disabled={loading} style={{
           width:"100%", background:loading ? C.sub : C.text, color:C.bg, border:"none", borderRadius:12,

@@ -3,7 +3,7 @@
 // iOS Keychain — so it was dead weight in the eager bundle for the overwhelming majority of opens.
 import { useState, useRef, useEffect } from "react";
 import { devWarn } from "../engine/core.js";
-import { F, DISPLAY, RADIUS, OAUTH_ENABLED, SeshdLogo, sb, track, SUPABASE_URL, SUPABASE_KEY, CAPTCHA_SITE_KEY } from "../App.jsx";
+import { F, DISPLAY, RADIUS, OAUTH_ENABLED, SeshdLogo, sb, track, SUPABASE_URL, SUPABASE_KEY, CAPTCHA_SITE_KEY, PasswordField } from "../App.jsx";
 
 // Cloudflare Turnstile, loaded only when a site key is configured AND an auth form is on screen.
 // One script per page; the promise is cached and CLEARED on failure so a bad network moment does
@@ -514,8 +514,8 @@ export default function AuthScreen({ onAuth, onGuest, C, initialMode = "welcome"
           placeholder={mode === "signin" ? "Email or username" : "Email"} type="email" style={inputStyle}
           autoCapitalize="none" autoCorrect="off" autoComplete="email"/>
         {mode !== "reset" && (
-          <input value={password} onChange={e => setPassword(e.target.value)}
-            placeholder="Password" type="password" style={inputStyle}
+          <PasswordField value={password} onChange={e => setPassword(e.target.value)}
+            placeholder="Password" inputStyle={inputStyle} C={C} hint={mode === "signup"}
             autoComplete={mode === "signin" ? "current-password" : "new-password"}/>
         )}
         {mode === "signin" && (

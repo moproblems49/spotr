@@ -58,7 +58,9 @@ check("3. NO session is persisted while the password is still unset", !before,
 await page.locator('input[placeholder="New password"]').fill("newpassword123");
 await page.locator('input[placeholder="Repeat new password"]').fill("newpassword123");
 await page.evaluate(() => { const b = [...document.querySelectorAll("button")].filter(x => x.offsetParent)
-  .find(x => !/back|cancel/i.test(x.textContent || "")); b && b.click(); });
+  .find(x => /save new password/i.test(x.textContent || "")); b && b.click(); });
+// Matched by its words: "the first visible button" became the show-password eye once
+// PasswordField landed, and the [control] below is what caught the form never submitting.
 await page.waitForTimeout(2000);
 
 // CONTROL: without this, checks 3 and 5 pass on a build where the form simply never submits.
