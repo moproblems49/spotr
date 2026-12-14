@@ -41,3 +41,6 @@ src/App.verify.jsx
 
 # Supabase CLI scratch state — project ref / pooler host, no secrets, but no reason to publish it.
 supabase/.temp/
+
+# Screenshots written by pw_numpad / pw_resttimer / pw_stallcoherent when run from the repo root
+/shot_*.png
