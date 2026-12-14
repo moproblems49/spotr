@@ -4385,6 +4385,19 @@ height, because each row is `alignItems:center` against a 40px icon chip that do
 two-line text block — so label length is free here and row COUNT is not.
 
 **PARKED IDEAS (not scheduled — raise them when the moment fits):**
+- **The password screens (Mo parked this Dec 14 2026, from a design video).** Today: a plain
+  field, the 8-character rule is checked only on submit, no show-password toggle, no common-password
+  check (Supabase's leaked-password protection is a paid feature). Sign-up's field already carries
+  `autoComplete="new-password"`, so **iOS already offers its own strong password in dashed chunks**
+  (the video's "chunking" idea, done by Apple) — do NOT build a generator. **Worth doing:** a
+  show/hide eye on all three password fields; a quiet "8+ characters" line that turns green as you
+  type (reward early) while errors still wait for submit (punish late, which we already do); a small
+  built-in list of the most common passwords so "Password1!" is caught as you type (UX only, the
+  server rule stays the real one); and `autoComplete="new-password"` on `NewPasswordScreen`'s two
+  fields, which have none, so the reset screen gets Apple's suggestion too. **Skip:** dots morphing
+  into letters, sound effects and "privacy glass" — each needs a custom-drawn field that breaks iOS
+  AutoFill and password managers, and a sound on a password field is odd in a gym app. Also skip a
+  weak/strong meter: one 8-character rule plus a common-password check says the same thing plainly.
 - **A PAID STREAK RESTORE, Snapchat-style** (Mo parked this Sep 15 2026, the day he lost a 17-week
   run to a week of illness). The free half of it — one forgiven week per 13 — shipped that day and
   **he switched it off within hours, explicitly to leave room for this**: "just remove the Grace
