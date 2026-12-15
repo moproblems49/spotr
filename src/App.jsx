@@ -1,4 +1,4 @@
-// v178091717145
+// v178091717146
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -12097,6 +12097,11 @@ function WorkoutTracker({ store, setStore, onShareWorkout, onSaveWorkout, onSave
   // unmounting on tab switch (it's only mounted while the tracker tab is active). Cleared when
   // the workout ends (session === null) so a fresh workout starts clean.
   const DISMISSED_DELOADS_KEY = "seshd_dismissed_deloads";
+  // Both banner buttons hide the banner (the bare name), but only "Keep pushing" also adds a
+  // marked entry, and only that entry switches the set chips back to normal progression. Taking
+  // the deload must keep them suggesting the deload weight: sharing one entry made a set added
+  // after "Deload to 35" suggest the stalled 40 again (found by audit, Dec 15).
+  const KEEP_PUSHING_MARK = "push:";
   const [dismissedDeloads, setDismissedDeloads] = useState(() => {
     try {
       const saved = localStorage.getItem(DISMISSED_DELOADS_KEY);
@@ -12918,7 +12923,7 @@ function WorkoutTracker({ store, setStore, onShareWorkout, onSaveWorkout, onSave
           // (suggestion was computed from history that excluded this session)
           // We rebuild the suggestion from history WITHOUT this session
           const histExcludingNow = { ...store, history: store.history };
-          const sug = suggestNextSet(histExcludingNow, ex.name, ex.reps, unit, 0, { ignoreDeload: dismissedDeloads.includes(ex.name) });
+          const sug = suggestNextSet(histExcludingNow, ex.name, ex.reps, unit, 0, { ignoreDeload: dismissedDeloads.includes(KEEP_PUSHING_MARK + ex.name) });
           if (!sug) return;
           const doneSets = workingDone(ex.sets);
           if (!doneSets.length) return;
@@ -13747,7 +13752,7 @@ function WorkoutTracker({ store, setStore, onShareWorkout, onSaveWorkout, onSave
                             setDismissedDeloads(d => [...d, ex.name]);
                             haptic("tap");
                           }} style={{ background:C.isDark?"#B45309":"#B45309", color:"#fff", border:"none", borderRadius:7, padding:"5px 12px", fontSize:11, fontWeight:700, cursor:"pointer", fontFamily:F }}>Deload to {dl.deloadWeight}</button>
-                          <button onClick={() => { setDismissedDeloads(d => [...d, ex.name]); haptic("tap"); }} style={{ background:"transparent", color:C.isDark?"#FCD34D":"#92400E", border:"none", borderRadius:7, padding:"5px 8px", fontSize:11, fontWeight:600, cursor:"pointer", fontFamily:F }}>Keep pushing</button>
+                          <button onClick={() => { setDismissedDeloads(d => [...d, ex.name, KEEP_PUSHING_MARK + ex.name]); haptic("tap"); }} style={{ background:"transparent", color:C.isDark?"#FCD34D":"#92400E", border:"none", borderRadius:7, padding:"5px 8px", fontSize:11, fontWeight:600, cursor:"pointer", fontFamily:F }}>Keep pushing</button>
                         </div>
                       </div>
                     </div>
@@ -13773,7 +13778,7 @@ function WorkoutTracker({ store, setStore, onShareWorkout, onSaveWorkout, onSave
                   const prevIndex = set.type === "warmup" ? -1 : ex.sets.slice(0, si).filter(s => s.type !== "warmup").length;
                   return (
                   <div key={set.id||si}>
-                    <SetRow set={set} si={si} prevIndex={prevIndex} ei={ei} exName={ex.name} store={store} unit={unit} repsTarget={ex.reps} barType={ex.barType} deloadDismissed={dismissedDeloads.includes(ex.name)} C={C}
+                    <SetRow set={set} si={si} prevIndex={prevIndex} ei={ei} exName={ex.name} store={store} unit={unit} repsTarget={ex.reps} barType={ex.barType} deloadDismissed={dismissedDeloads.includes(KEEP_PUSHING_MARK + ex.name)} C={C}
                       onFocusInput={(field) => { freshFocusRef.current = true; setFocusedSet(prev =>
                         // Tapping the field that's already open toggles the pad closed;
                         // otherwise open/switch the pad to the tapped field.
@@ -19036,6 +19041,9 @@ const AuthScreen = lazy(() => import("./lazy/AuthScreen.jsx"));
 // password. Signing in shows no hint, because the rule is about choosing a password, not typing one.
 export function PasswordField({ value, onChange, placeholder, autoComplete, inputStyle, C, hint = false }) {
   const [shown, setShown] = useState(false);
+  // Switching sign-in -> sign-up keeps this same field mounted; a password left visible there
+  // would stay type="text", which can stop iOS offering its strong password. Re-hide on a mode change.
+  useEffect(() => { setShown(false); }, [autoComplete]);
   const ok = value.length >= 8;
   const { marginBottom = 10, ...rest } = inputStyle;
   return (

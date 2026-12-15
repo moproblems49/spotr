@@ -52,8 +52,11 @@ async function eyeChecks(page, sel, label) {
   await eyeChecks(page, sel, "sign-in");
   check("sign-in shows NO length hint", (await hint(page)) === null);
 
+  await page.locator(`${sel} + [data-pw-toggle]`).first().click();   // leave it SHOWN on sign-in
+  check("[control] password shown on sign-in before switching", (await type(page, sel)) === "text");
   await page.evaluate(() => { const t = [...document.querySelectorAll("button")].find(x => /^sign up$/i.test((x.textContent||"").trim())); t && t.click(); });
   await page.waitForTimeout(700);
+  check("switching to sign-up hides it again (so iOS can offer a strong password)", (await type(page, sel)) === "password");
   check("sign-up uses new-password autocomplete", (await page.locator(sel).getAttribute("autocomplete")) === "new-password");
   await page.locator(sel).fill("short");
   const h1 = await hint(page);

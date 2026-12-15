@@ -53,6 +53,23 @@ console.log(`  chips after:  ${after.join(" ")}`);
 check("every set still has a suggestion", after.length === 3, after.join(" "));
 check("no chip tells him to drop the weight after Keep pushing", after.length && after.every(w => w >= 40), after.join(" "));
 
+// ── "Deload to X" is the OTHER button and must NOT reset the chips (audit, Dec 15): both buttons
+// hide the banner, and when they shared one flag a set added after taking the deload suggested
+// the stalled weight again.
+await page.evaluate(() => localStorage.removeItem("seshd_dismissed_deloads"));
+await page.reload({ waitUntil: "domcontentloaded" });
+await page.waitForTimeout(2200);
+const deloadBtn = page.getByText(/^Deload to \d+/);
+check("[control] the banner is back on a fresh load", await deloadBtn.count() === 1);
+await deloadBtn.click();
+await page.waitForTimeout(300);
+await page.getByText(/add set/i).first().click();
+await page.waitForTimeout(400);
+const afterDeload = await chips();
+console.log(`  chips after Deload + Add Set: ${afterDeload.join(" ")}`);
+check("a set added after taking the deload still suggests the deload weight",
+  afterDeload.length >= 1 && afterDeload.every(w => w < 40), afterDeload.join(" "));
+
 await browser.close();
 console.log(`\n${fails === 0 ? "ALL PASS" : fails + " FAIL(S)"}`);
 process.exit(fails ? 1 : 0);
