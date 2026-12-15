@@ -181,7 +181,7 @@ check("zero and nonsense inputs are safe",
     Math.round(softCapWorkout(48)) !== Math.round(softCapWorkout(72)),
     `${softCapWorkout(48)} vs ${softCapWorkout(72)}`);
   check("...and every rung above the knee still rises", out.every((v, i) => i === 0 || v >= out[i - 1]), out.join(" "));
-  check("...while staying bounded", softCapWorkout(1000) <= 44.001, String(softCapWorkout(1000)));
+  check("...while staying bounded", softCapWorkout(1000) <= 50.001, String(softCapWorkout(1000)));
 
   // ...and the chart must still agree with the number on a two-a-day.
   const kdd = kd(D(0));

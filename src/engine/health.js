@@ -24,11 +24,17 @@ function recoveryVerdict(t) {
 
 
 // What ONE session costs the battery. Used by the headline number AND the 24h curve — they had
-// drifted (the curve still charged the old 6 + 0.9/set after the headline moved to 4 + 0.6/set),
+// drifted (the curve still charged the old 6 + 0.9/set after the headline moved to 4 + 0.6/set; Dec 15 it became 6 + 0.75/set),
 // so the chart dived to ~10 while the number beside it read 23. Same class as every other
 // duplicated formula in this file: one definition, both callers.
+// Garmin-scaled (Mo, Dec 15 2026): "charge like Garmin". Garmin charges a strength session roughly
+// 10-25 points; the old 4 + 0.6/set charged a hard 12-set, 68-minute pull day just 11, at the
+// bottom of that range. 6 + 0.75/set puts 12 sets at 15, 18 at 20, 24 at 24 and tops out at 30.
+// Most people never log RPE (Mo doesn't), so set count carries the scale on its own; RPE still
+// nudges it when present. Still well short of the August scale that took a normal session on a
+// mediocre night to 7/100 — sim_bbscale pins both ends.
 function sessionDrain(sets, avgRpe) {
-  return Math.max(4, Math.min(24, Math.round(4 + sets * 0.6 + (avgRpe ? (avgRpe - 7) * 2 : 0))));
+  return Math.max(4, Math.min(30, Math.round(6 + sets * 0.75 + (avgRpe ? (avgRpe - 7) * 2 : 0))));
 }
 
 
@@ -65,14 +71,16 @@ function recoveryTimeHours(store, rec, now) {
   }
   if (!sets) return null;
   const avgRpe = rpeN ? rpeSum / rpeN : null;
-  const drain = sessionDrain(sets, avgRpe); // 4-24
+  const drain = sessionDrain(sets, avgRpe); // 4-30
 
   // Map drain onto a base recovery WINDOW in hours: an easy accessory session (drain 4) is
   // basically done by the next morning (~8h); a maximal session (drain 24) can carry real fatigue
   // for a couple of days (~64h). Linear between those anchors — no exercise-science claim beyond
   // "harder session, longer window," tracking the same training-stress number Body Battery
   // already uses rather than a second, disconnected one.
-  const baseHours = 8 + (drain - 4) * 2.8;
+  // Re-anchored when sessionDrain moved to the Garmin scale (Dec 15): the same 8h-64h window now
+  // spans drain 7 (a light session on the new scale) to 30 (its cap), so this estimate did not move.
+  const baseHours = Math.max(8, 8 + (drain - 7) * (56 / 23));
 
   // Scale by how recovered you already are: well-recovered (recoveryScore near 1) needs less of
   // the base window than under-recovered (near 0) — 0.5x at a perfect score, 1.5x at zero. Only
@@ -357,17 +365,17 @@ const ACTIVITY_KNEE = 12, ACTIVITY_MAX = 30;
 
 const softCapActivity = (raw) => softCap(raw, ACTIVITY_KNEE, ACTIVITY_MAX);
 
-// THE WORKOUT CEILING WAS A HARD 32/DAY, and `sessionDrain` already caps ONE session at 24 — so
-// two hard sessions (24+24=48) and three (72) both landed on exactly 32. A two-a-day and a
-// three-a-day were indistinguishable, the same flat top the steps cap had. The knee sits at 24,
-// i.e. at one maximal session, so a single workout of any size is completely unaffected: only
-// people who train twice in a day see any change at all.
-//   raw 16 (an ordinary 20-set session) -> 16.0   unchanged
-//   raw 24 (one maximal session)        -> 24.0   unchanged
-//   raw 40 (a big session + a small one)-> 33.5
-//   raw 48 (two maximal sessions)       -> 38.0
-//   raw 72 (three maximal sessions)     -> 42.2
-const WORKOUT_KNEE = 24, WORKOUT_MAX = 44;
+// THE WORKOUT CEILING WAS A HARD 32/DAY, and `sessionDrain` caps ONE session — so two hard
+// sessions and three both landed on exactly 32, the same flat top the steps cap had. The knee
+// sits at sessionDrain's own cap (30 since the Dec 15 2026 Garmin scale; it was 24 with max 44),
+// so a single workout of any size is completely unaffected: only people who train twice in a day
+// see any change at all. Span kept at 20.
+//   raw 21 (an ordinary 20-set session) -> 21.0   unchanged
+//   raw 30 (one maximal session)        -> 30.0   unchanged
+//   raw 45 (a big session + a small one)-> 40.6
+//   raw 60 (two maximal sessions)       -> 45.5
+//   raw 90 (three maximal sessions)     -> 49.0
+const WORKOUT_KNEE = 30, WORKOUT_MAX = 50;
 
 const softCapWorkout = (raw) => softCap(raw, WORKOUT_KNEE, WORKOUT_MAX);
 
@@ -488,8 +496,8 @@ function computeBodyBattery(store) {
       const avgRpe = rpeN ? rpeSum / rpeN : null;
       // A normal 20-26 set session used to cost 24-30 of a scale whose realistic top is ~85 — a
       // third of the whole battery for one ordinary workout, which is what made training on a
-      // mediocre night collapse the score. 4 + 0.6/set puts a 20-set session at 16 and a 26-set
-      // one at ~20, in line with what the wearables charge for an hour of lifting, and RPE still
+      // mediocre night collapse the score. It was cut to 4 + 0.6/set (20 sets = 16), then raised on
+      // Dec 15 2026 to the Garmin-like 6 + 0.75/set (20 sets = 21, 26 = 26; see sessionDrain), in line with what the wearables charge for an hour of lifting, and RPE still
       // moves it either way. The point of this number is to tell you when to back off; it can't
       // do that if every session lands in the red.
       const d = sessionDrain(sets, avgRpe);

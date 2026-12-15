@@ -1735,7 +1735,7 @@ Recipe (worked examples in `build/shots.mjs` (App Store screenshots), `build/pol
   `recoveryScore` (~25% of it) and again as a Morning Charge modifier that could subtract another
   16; it's a nudge now (max −8), and if sleep needs more weight, change its weight INSIDE
   `recoveryScore`, not there. (2) one ordinary workout drained 24–30 points of a scale whose
-  realistic top is ~85 — `4 + 0.6/set` now, so 20 sets costs 16 and 26 costs ~20. Post-fix spread:
+  realistic top is ~85 — `4 + 0.6/set` then, so 20 sets costs 16 and 26 costs ~20. **Raised Dec 15 2026 (Mo: "charge like Garmin", most people never log RPE) to `6 + 0.75/set`, cap 30**: 12 sets 15, 20 sets 21, 26 sets 26. `sim_bbscale`'s good-day/wrecked-day pins still hold; `recoveryTimeHours` was re-anchored so its hours did not move. Post-fix spread:
   rested rest day 87, rested hard session 67, average night + normal session 48, 4h sleep + hard
   session 24, ideal 95. **The point of the number is to tell you when to back off, which it can't do
   if every session lands in the red — but "fixing" it must not make it flattering either.**

@@ -7,7 +7,7 @@
 //   1. Sleep was counted TWICE — once inside recoveryScore (~25% of it) and again as a Morning
 //      Charge modifier that could subtract another 16. The modifier is a nudge now (max −8).
 //   2. One ordinary workout drained 24-30 points of a scale whose realistic top is ~85. A 20-set
-//      session costs 16 now, a 26-set one ~20.
+//      session cost 16 after that fix; since Dec 15 2026 (Garmin scale) it is 21, a 26-set one 26.
 //
 // The risk in "fixing" this is making the number flattering and therefore useless, so these
 // assertions pin BOTH ends: a good day must be able to score well, and a genuinely depleted day
@@ -75,8 +75,8 @@ const d20 = level({ recovery: 0.7, sleepH: 7.5, sets: 20 }).workoutDrain;
 const d26 = level({ recovery: 0.7, sleepH: 7.5, sets: 26 }).workoutDrain;
 const d40 = level({ recovery: 0.7, sleepH: 7.5, sets: 40 }).workoutDrain;
 console.log(`training drain — 20 sets:${d20} 26 sets:${d26} 40 sets:${d40}`);
-check("a 20-set session costs a sane amount (10-20)", d20 >= 10 && d20 <= 20, String(d20));
-check("a marathon session is capped, not unbounded", d40 <= 24, String(d40));
+check("a 20-set session costs a sane amount (12-25, Garmin scale)", d20 >= 12 && d20 <= 25, String(d20));
+check("a marathon session is capped, not unbounded", d40 <= 30, String(d40));
 check("more sets always drains more (or equal at the cap)", d20 <= d26 && d26 <= d40);
 
 // ── DIRECTIONS MUST STAY RIGHT ───────────────────────────────────────────────────────────────
