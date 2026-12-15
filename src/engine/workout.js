@@ -572,7 +572,11 @@ function getExerciseTrend(store, exName, unit, setIndex = 0, n = 4) {
   return out;
 }
 
-function suggestNextSet(store, exName, repsTarget, unit, setIndex = 0) {
+// `opts.ignoreDeload` is set when the lifter tapped "Keep pushing" on this exercise's plateau or
+// layoff banner. That answer has to reach the per-set chips too: dismissing the banner while every
+// row still says "drop 10%" leaves the screen arguing with the choice just made. The verdict is
+// unchanged; this only skips the two deload branches and falls through to normal progression.
+function suggestNextSet(store, exName, repsTarget, unit, setIndex = 0, opts = {}) {
   if (!isLiftExercise(exName)) return null;
   const last = getLastExerciseSession(store, exName);
   if (!last) return null;
@@ -601,7 +605,7 @@ function suggestNextSet(store, exName, repsTarget, unit, setIndex = 0) {
   // after a fortnight saw "deload" on every row and no explanation above them. It is 21 days now
   // (Mo: "3 weeks of no workout"), and the chip's weight follows the verdict's fraction, so a long
   // layoff takes the same 20% off every row that it takes off the banner's top set.
-  const verdict = detectDeloadNeeded(store, exName, unit, repsTarget);
+  const verdict = opts.ignoreDeload ? { stalled: false } : detectDeloadNeeded(store, exName, unit, repsTarget);
   if (verdict.stalled && verdict.kind === "layoff") {
     const frac = verdict.deloadWeight / verdict.topWeight;
     const dl = Math.max(step, Math.round((lastWeight * frac) / step) * step);

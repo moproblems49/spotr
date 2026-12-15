@@ -1,4 +1,4 @@
-// v178091717144
+// v178091717145
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -8097,7 +8097,7 @@ function SwipeToDismissRow({ onDismiss, C, children }) {
     </div>
   );
 }
-const SetRow = memo(function SetRow({ set, si, prevIndex, ei, exName, store, unit, repsTarget, barType, onUpdate, onToggleDone, onDelete, onCopyToNext, onFocusInput, onBlurInput, C }) {
+const SetRow = memo(function SetRow({ set, si, prevIndex, ei, exName, store, unit, repsTarget, barType, deloadDismissed, onUpdate, onToggleDone, onDelete, onCopyToNext, onFocusInput, onBlurInput, C }) {
   const [showTypeMenu, setShowTypeMenu] = useState(false);
   const [showRpe, setShowRpe] = useState(false);
   const [menuPos, setMenuPos] = useState(null);
@@ -8269,9 +8269,9 @@ const SetRow = memo(function SetRow({ set, si, prevIndex, ei, exName, store, uni
     // placeholder uses — so the suggestion reads the matching set from last session. Passing
     // raw `si` (which counts warmups) made them read different sets, so the green arrow could
     // suggest FEWER reps than the shadow showed you hit last time.
-    return suggestNextSet(store, exName, repsTarget, unit, prevIndex != null ? prevIndex : si);
+    return suggestNextSet(store, exName, repsTarget, unit, prevIndex != null ? prevIndex : si, { ignoreDeload: !!deloadDismissed });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [exName, isDone, set.type, set.weight, set.reps, store.history, repsTarget, unit, si, prevIndex, isCardio]);
+  }, [exName, isDone, set.type, set.weight, set.reps, store.history, repsTarget, unit, si, prevIndex, isCardio, deloadDismissed]);
 
   return (
     <div data-no-tab-swipe style={{ position:"relative", overflow:"hidden", margin:"0 14px 3px", borderRadius:11 }}>
@@ -8611,6 +8611,8 @@ const SetRow = memo(function SetRow({ set, si, prevIndex, ei, exName, store, uni
   ) &&
     a.si === b.si && a.prevIndex === b.prevIndex && a.ei === b.ei &&
     a.unit === b.unit && a.exName === b.exName && a.repsTarget === b.repsTarget &&
+    // "Keep pushing" flips this; without it the rows memo-skip and keep showing the deload chip.
+    a.deloadDismissed === b.deloadDismissed &&
     // Compare bar type by value, not reference, so the row still memo-skips correctly
     // even if a future code path hands it a freshly-allocated barType object.
     (a.barType?.id === b.barType?.id && a.barType?.customLbs === b.barType?.customLbs) &&
@@ -12916,7 +12918,7 @@ function WorkoutTracker({ store, setStore, onShareWorkout, onSaveWorkout, onSave
           // (suggestion was computed from history that excluded this session)
           // We rebuild the suggestion from history WITHOUT this session
           const histExcludingNow = { ...store, history: store.history };
-          const sug = suggestNextSet(histExcludingNow, ex.name, ex.reps, unit, 0);
+          const sug = suggestNextSet(histExcludingNow, ex.name, ex.reps, unit, 0, { ignoreDeload: dismissedDeloads.includes(ex.name) });
           if (!sug) return;
           const doneSets = workingDone(ex.sets);
           if (!doneSets.length) return;
@@ -13771,7 +13773,7 @@ function WorkoutTracker({ store, setStore, onShareWorkout, onSaveWorkout, onSave
                   const prevIndex = set.type === "warmup" ? -1 : ex.sets.slice(0, si).filter(s => s.type !== "warmup").length;
                   return (
                   <div key={set.id||si}>
-                    <SetRow set={set} si={si} prevIndex={prevIndex} ei={ei} exName={ex.name} store={store} unit={unit} repsTarget={ex.reps} barType={ex.barType} C={C}
+                    <SetRow set={set} si={si} prevIndex={prevIndex} ei={ei} exName={ex.name} store={store} unit={unit} repsTarget={ex.reps} barType={ex.barType} deloadDismissed={dismissedDeloads.includes(ex.name)} C={C}
                       onFocusInput={(field) => { freshFocusRef.current = true; setFocusedSet(prev =>
                         // Tapping the field that's already open toggles the pad closed;
                         // otherwise open/switch the pad to the tapped field.
