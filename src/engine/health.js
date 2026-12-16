@@ -73,13 +73,14 @@ function recoveryTimeHours(store, rec, now) {
   const avgRpe = rpeN ? rpeSum / rpeN : null;
   const drain = sessionDrain(sets, avgRpe); // 4-30
 
-  // Map drain onto a base recovery WINDOW in hours: an easy accessory session (drain 4) is
-  // basically done by the next morning (~8h); a maximal session (drain 24) can carry real fatigue
+  // Map drain onto a base recovery WINDOW in hours: an easy accessory session (drain 7 or less) is
+  // basically done by the next morning (~8h); a maximal session (drain 30) can carry real fatigue
   // for a couple of days (~64h). Linear between those anchors — no exercise-science claim beyond
   // "harder session, longer window," tracking the same training-stress number Body Battery
   // already uses rather than a second, disconnected one.
   // Re-anchored when sessionDrain moved to the Garmin scale (Dec 15): the same 8h-64h window now
-  // spans drain 7 (a light session on the new scale) to 30 (its cap), so this estimate did not move.
+  // spans drain 7 (a light session on the new scale) to 30 (its cap). Per session the hours moved
+  // by up to ~6h (a 1-set session 10.8h -> 8h, 30 sets 58h -> 62h); no screen shows this number.
   const baseHours = Math.max(8, 8 + (drain - 7) * (56 / 23));
 
   // Scale by how recovered you already are: well-recovered (recoveryScore near 1) needs less of

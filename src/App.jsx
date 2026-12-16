@@ -1,4 +1,4 @@
-// v178091717151
+// v178091717152
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -8231,7 +8231,9 @@ const SetRow = memo(function SetRow({ set, si, prevIndex, ei, exName, store, uni
   }
   // Backgrounding the app mid-drag can deliver neither end nor cancel.
   useEffect(() => {
-    const onHide = () => { if (document.hidden && swipeState.current.swiping) onTouchCancel(); };
+    // The long-press timer is cleared whenever the app hides, swiping or not: a stationary hold
+    // that is backgrounded must not copy the set on resume.
+    const onHide = () => { if (!document.hidden) return; clearLongPress(); if (swipeState.current.swiping) onTouchCancel(); };
     document.addEventListener("visibilitychange", onHide);
     return () => document.removeEventListener("visibilitychange", onHide);
   }, []);
@@ -23873,11 +23875,14 @@ function AppInner() {
                 handleRefresh().finally(() => {
                   setIsRefreshing(false);
                   setPullDist(0);
+                  // Ref-written styles: React's reset can equal its last commit and write nothing.
+                  if (pullSpinnerWrapRef.current) pullSpinnerWrapRef.current.style.opacity = "0"; if (pullLabelRef.current) pullLabelRef.current.style.display = "none";
                   touchStartY.current = 0;
                   pullState.current.dist = 0;
                 });
               } else {
                 setPullDist(0);
+                if (pullSpinnerWrapRef.current) pullSpinnerWrapRef.current.style.opacity = "0"; if (pullLabelRef.current) pullLabelRef.current.style.display = "none";
                 touchStartY.current = 0;
                 pullState.current.dist = 0;
               }
@@ -23888,6 +23893,7 @@ function AppInner() {
               pullState.current.pulling = false;
               if (isRefreshing) return;
               setPullDist(0);
+              if (pullSpinnerWrapRef.current) pullSpinnerWrapRef.current.style.opacity = "0"; if (pullLabelRef.current) pullLabelRef.current.style.display = "none";
               touchStartY.current = 0;
               pullState.current.dist = 0;
             }}

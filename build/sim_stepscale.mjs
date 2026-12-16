@@ -166,17 +166,17 @@ check("zero and nonsense inputs are safe",
 
 
 // ── 6. THE TRAINING SIDE HAS THE SAME SHAPE ──────────────────────────────────────────────────
-// `sessionDrain` already caps ONE session at 24, and the daily ceiling was a hard 32 — so two
-// maximal sessions (24+24=48) and three (72) both landed on exactly 32. A two-a-day and a
-// three-a-day were the same number. The knee is at 24, i.e. one maximal session, so a single
-// workout of ANY size is untouched: only people who train twice a day see any difference.
+// `sessionDrain` caps ONE session at 30 (Garmin scale, Dec 15), and the daily ceiling was once a
+// hard 32 — so two maximal sessions and three landed on the same number. The knee sits at 30, i.e.
+// one maximal session, so a single workout of ANY size is untouched: only people who train twice a
+// day see any difference. The 30 rung is what pins the knee: at a knee of 24 it reads 29.4.
 {
   console.log("workout drain:");
-  const rungs = [8, 16, 24, 32, 40, 48, 72, 96];
+  const rungs = [8, 16, 24, 30, 40, 48, 72, 96];
   const out = rungs.map(r => softCapWorkout(r));
   for (let i = 0; i < rungs.length; i++) console.log(`  raw ${String(rungs[i]).padStart(3)}  ->  ${out[i].toFixed(1)}`);
-  check("one session of any size is unchanged", out[0] === 8 && out[1] === 16 && out[2] === 24,
-    out.slice(0, 3).join(" "));
+  check("one session of any size is unchanged", out[0] === 8 && out[1] === 16 && out[2] === 24 && out[3] === 30,
+    out.slice(0, 4).join(" "));
   check("a two-a-day and a three-a-day are different numbers",
     Math.round(softCapWorkout(48)) !== Math.round(softCapWorkout(72)),
     `${softCapWorkout(48)} vs ${softCapWorkout(72)}`);

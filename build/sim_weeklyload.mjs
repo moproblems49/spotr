@@ -58,10 +58,32 @@ check("usual-by-now never exceeds the usual full week", dec12 && dec12.usualByNo
   const h = { ...history, "2026-12-14": { m: { unit: "lbs", exercises: [{ name: "Barbell Bench Press", sets: [{ weight: "20000", reps: "1", done: true, type: "normal" }] }] } } };
   const r = weeklyLoadComparison({ history: h }, "lbs");
   check("one ordinary Monday session is not 'well ahead'", r && r.status !== "muchHeavier", JSON.stringify(r));
-  // On a Sunday, by-now IS the whole week, so it reads exactly like a week-vs-week comparison.
+  // On a Sunday, once that day's session is logged, by-now IS the whole week, so it reads exactly
+  // like a week-vs-week comparison.
   NOW = new RealDate(2026, 11, 13, 15).getTime();
-  const s = weeklyLoadComparison(store, "lbs");
-  check("on a Sunday, usual-by-now equals the usual week", s && s.usualByNow === s.usualWeek, JSON.stringify(s));
+  const hs = { ...history, "2026-12-13": { su: { unit: "lbs", exercises: [{ name: "Barbell Bench Press", sets: [{ weight: "15000", reps: "1", done: true, type: "normal" }] }] } } };
+  const s = weeklyLoadComparison({ history: hs }, "lbs");
+  check("on a Sunday you trained, usual-by-now equals the usual week", s && s.usualByNow === s.usualWeek, JSON.stringify(s));
+}
+// A TRAINING-DAY MORNING IS NOT "BEHIND" (audit, Dec 16). Past weeks used to count today's weekday
+// in full while this week had nothing logged yet today, so every training morning read -33% and
+// flipped back to "on pace" once the session was logged. Mon/Wed/Fri, 10k a session, 6 weeks.
+{
+  const mwf = {};
+  for (let w = 1; w <= 6; w++) for (const off of [0, 2, 4]) {
+    const d = new RealDate(2026, 11, 14 - 7 * w + off, 12);
+    mwf[key(d)] = { [`m${w}${off}`]: { unit: "lbs", exercises: [{ name: "Barbell Bench Press", sets: [{ weight: "10000", reps: "1", done: true, type: "normal" }] }] } };
+  }
+  const at = (y, mo, da, h, hist) => { NOW = new RealDate(y, mo, da, h).getTime(); return weeklyLoadComparison({ history: hist }, "lbs"); };
+  const mon7 = at(2026, 11, 14, 7, mwf);
+  check("[morning] Monday 07:00 before training reads on pace", mon7?.status === "usual", JSON.stringify(mon7));
+  const withMon = { ...mwf, "2026-12-14": { t: { unit: "lbs", exercises: [{ name: "Barbell Bench Press", sets: [{ weight: "10000", reps: "1", done: true, type: "normal" }] }] } } };
+  const mon18 = at(2026, 11, 14, 18, withMon);
+  check("[morning] Monday 18:00 after training reads on pace", mon18?.status === "usual" && mon18.usualByNow === 10000, JSON.stringify(mon18));
+  const wed7 = at(2026, 11, 16, 7, withMon);
+  check("[morning] Wednesday 07:00 before training reads on pace", wed7?.status === "usual", JSON.stringify(wed7));
+  const wedSkip = at(2026, 11, 17, 15, withMon);
+  check("[control] skipping Wednesday still reads behind on Thursday", wedSkip && (wedSkip.status === "lighter" || wedSkip.status === "muchLighter"), JSON.stringify(wedSkip));
 }
 check("[control] no baseline -> no box", weeklyLoadComparison({ history: { "2026-12-10": history["2026-12-09"] } }, "lbs") === null);
 {

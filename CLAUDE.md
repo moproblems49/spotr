@@ -6476,10 +6476,17 @@ on Arctic/Halloween rather than tuned to them.
   half-finished drag could later act on stale state), InsightCards, the profile cover drag, the
   feed's own pull-to-refresh (stayed pulled down with the spinner showing) and AuthScreen's Start
   Tracking press (stayed at scale 0.98). Every gesture with an `onTouchEnd` should have an
-  `onTouchCancel` that SNAPS BACK rather than commits. Check a new one by
+  `onTouchCancel`, and a cancel must never COMMIT something the user cannot see coming: the
+  ones that set or delete a value, tick a set or refresh snap back. Four older ones deliberately
+  finish a NAVIGATION the finger had already carried past its threshold (EdgeSwipeBack, the tab
+  swipe, the Sheet drag handle, SwipeToDismissRow, whose dismissal is undoable via "Show N hidden"). Check a new one by
   eye: the cancel sits on its own line beside `onTouchEnd`, so a one-line grep cannot pair them. SetRow's custom memo comparator was checked in the same pass: it
   compares every prop the row draws (it was the cause of the Dec 15 "Keep pushing" bug).
-- **Training Load is "this week so far vs your usual week by today" (Mo, Dec 16).** The rolling
+- **Training Load is "this week so far vs your usual week by today" (Mo, Dec 16).** **Today's weekday in past weeks counts only once you have trained today** (audit, same
+  day): counting it in full made every training-day MORNING read "Behind your usual pace" (-33%
+  for a Mon/Wed/Fri lifter at 07:00) and flip to "on pace" once the session was logged. Before
+  today's session you are compared through yesterday. `sim_weeklyload` [morning], red-proofed;
+  its old 15:00 sampling could never see a before-training morning. The rolling
   "last 7 days" dropped a workout every morning, so the number could FALL overnight on a rest day.
   Now Monday-Sunday (same week as the streak), compared against what your usual week had done by
   the same weekday. **`pct` is the gap as a share of a FULL usual week, never divided by the

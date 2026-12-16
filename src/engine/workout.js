@@ -774,8 +774,8 @@ function suggestNextSet(store, exName, repsTarget, unit, setIndex = 0, opts = {}
 //   * usualWeek: the usual full week, for context.
 //   * pct: (thisWeek - usualByNow) as a share of a FULL usual week. Dividing by usualByNow instead
 //     makes Monday explode: one session against a usual Monday of a tenth of a week is +900%.
-//     As a share of the week, one session reads as one session. On Sunday it equals the old
-//     week-vs-week comparison.
+//     As a share of the week, one session reads as one session. On Sunday, once that day's
+//     session (if any) is logged, it equals the old week-vs-week comparison.
 // Both baselines change ONCE A WEEK, on Monday (usualByNow also steps as the weekday advances,
 // which is the honest "your usual week would have done more by now"). Weeks before your first
 // workout in the window don't count. Null until a real baseline (>= 3 weeks, >= 4 sessions).
@@ -795,20 +795,29 @@ function weeklyLoadComparison(store, unit = "lbs") {
   // whose lifting VOLUME is 0 every week — so the box never appeared for them (Dec 13).
   const weeksS = new Array(LOAD_WEEKS).fill(0), weeksNowS = new Array(LOAD_WEEKS).fill(0);
   let thisWeekS = 0, sessionsWeekS = 0, baseSessionsS = 0, earliestWeekS = -1;
+  // TODAY'S weekday in past weeks is held apart and only counted once you have trained today.
+  // Counting it in full made every training-day MORNING read "Behind your usual pace" (a
+  // Mon/Wed/Fri lifter at Mon 07:00: 0 against a usual Monday, -33%), then flip back to "on pace"
+  // the moment the session was logged (audit, Dec 16). Before today's session you are compared
+  // through yesterday; after it, through today.
+  const weeksToday = new Array(LOAD_WEEKS).fill(0), weeksTodayS = new Array(LOAD_WEEKS).fill(0);
+  let trainedToday = false, trainedTodayS = false;
   for (const [dk, day] of Object.entries(hist)) {
     const d = new Date(dk + "T12:00:00"); const ts = d.getTime();
     if (isNaN(ts)) continue;
     if (ts > todayNoon + 6 * 36e5) continue;   // a future-dated row counts for nothing
     const inWeek = ts >= weekStart0 - 6 * 36e5;
     const wIdx = inWeek ? -1 : Math.floor(Math.round((weekStart0 - ts) / 864e5 - 1) / 7);
-    const byNow = ((d.getDay() + 6) % 7) <= dayIdx;
+    const wd = (d.getDay() + 6) % 7;
+    const byNow = wd < dayIdx, isWd = wd === dayIdx;
+    const isToday = inWeek && Math.abs(ts - todayNoon) < 6 * 36e5;
     for (const sess of Object.values(day || {})) {
       const v = cvt(sessionVolume(sess), sess.unit || "lbs", unit);
       const nSets = (sess.exercises || []).reduce((t, e) => setKindOf(e.name) === "cardio" ? t
         : t + (e.sets || []).filter(st => (st.done === true || (st.done === undefined && parseFloat(st.reps) > 0)) && st.type !== "warmup").length, 0);
       if (nSets > 0) {
-        if (inWeek) { thisWeekS += nSets; sessionsWeekS++; }
-        if (wIdx >= 0 && wIdx < LOAD_WEEKS) { weeksS[wIdx] += nSets; if (byNow) weeksNowS[wIdx] += nSets; baseSessionsS++; earliestWeekS = Math.max(earliestWeekS, wIdx); }
+        if (inWeek) { thisWeekS += nSets; sessionsWeekS++; if (isToday) trainedTodayS = true; }
+        if (wIdx >= 0 && wIdx < LOAD_WEEKS) { weeksS[wIdx] += nSets; if (byNow) weeksNowS[wIdx] += nSets; else if (isWd) weeksTodayS[wIdx] += nSets; baseSessionsS++; earliestWeekS = Math.max(earliestWeekS, wIdx); }
         else if (wIdx >= LOAD_WEEKS) earliestWeekS = LOAD_WEEKS - 1;
       }
       // A run or a plank day is still a SESSION this week, even though it adds no lifting
@@ -817,8 +826,8 @@ function weeklyLoadComparison(store, unit = "lbs") {
         sessionsWeek++; nonLiftWeek = true;
       }
       if (!(v > 0)) continue;
-      if (inWeek) { thisWeek += v; sessionsWeek++; }
-      if (wIdx >= 0 && wIdx < LOAD_WEEKS) { weeks[wIdx] += v; if (byNow) weeksNow[wIdx] += v; baseSessions++; earliestWeek = Math.max(earliestWeek, wIdx); }
+      if (inWeek) { thisWeek += v; sessionsWeek++; if (isToday) trainedToday = true; }
+      if (wIdx >= 0 && wIdx < LOAD_WEEKS) { weeks[wIdx] += v; if (byNow) weeksNow[wIdx] += v; else if (isWd) weeksToday[wIdx] += v; baseSessions++; earliestWeek = Math.max(earliestWeek, wIdx); }
       else if (wIdx >= LOAD_WEEKS) earliestWeek = LOAD_WEEKS - 1;   // history older than the window: count all six
     }
   }
@@ -830,8 +839,10 @@ function weeklyLoadComparison(store, unit = "lbs") {
   const bySets = !weeks.some(v => v > 0) && earliestWeekS >= 0;
   if (bySets) {
     thisWeek = thisWeekS; baseSessions = baseSessionsS; earliestWeek = earliestWeekS;
-    for (let i = 0; i < LOAD_WEEKS; i++) { weeks[i] = weeksS[i]; weeksNow[i] = weeksNowS[i]; }
+    for (let i = 0; i < LOAD_WEEKS; i++) { weeks[i] = weeksS[i]; weeksNow[i] = weeksNowS[i]; weeksToday[i] = weeksTodayS[i]; }
+    trainedToday = trainedTodayS;
   }
+  if (trainedToday) for (let i = 0; i < LOAD_WEEKS; i++) weeksNow[i] += weeksToday[i];
   const counted = earliestWeek + 1;
   if (counted < 3 || baseSessions < 4) return null;
   const usualWeek = weeks.slice(0, counted).reduce((t, v) => t + v, 0) / counted;
