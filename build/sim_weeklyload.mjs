@@ -1,13 +1,13 @@
-// TRAINING LOAD IS "LAST 7 DAYS VS YOUR USUAL WEEK" (Mo, Dec 13).
+// TRAINING LOAD IS "THIS WEEK SO FAR VS YOUR USUAL WEEK BY NOW" (Mo, Dec 16).
 //
-// The acute:chronic ratio it replaced read 1.48 "Ramping up" on Dec 11 and 1.72 "Spike" on Dec 12
-// with NO workout in between, because Nov 14 (the month's biggest session) fell off its 28-day
-// window. This drives the shipped weeklyLoadComparison over Mo's real daily volumes (from the
-// database, rounded) for every day from Nov 20 to Dec 20 and pins what the new box promises:
-//   * a REST day never makes it read heavier, except on a Monday when the usual week is recomputed;
-//   * a rest day never changes "Last 7 days" unless a workout from 7 days ago leaves;
+// Before: an acute:chronic ratio that read "Spike" with no workout (Dec 12), then a rolling "last
+// 7 days", which dropped an old workout every morning so the number could fall overnight on a rest
+// day (Mo, Dec 16). Drives the shipped weeklyLoadComparison over Mo's real daily volumes for every
+// day Nov 20 - Dec 20 and pins what the box now promises:
+//   * between Mondays, "this week" never goes DOWN (nothing leaves a calendar week);
+//   * a rest day never makes it read heavier;
 //   * the usual week only changes on Mondays;
-//   * the numbers are real: Dec 12 reads 3 sessions and 76,915 lbs.
+//   * one ordinary Monday session does not read "well ahead" (the divide-by-a-tiny-Monday trap).
 const RealDate = Date;
 let NOW = new RealDate(2026, 11, 12, 15).getTime();
 global.Date = class extends RealDate {
@@ -30,30 +30,39 @@ for (const [dk, v] of Object.entries(VOL)) history[dk] = { [`s${dk}`]: { unit: "
 const store = { history };
 const key = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
-let prev = null, worstRestRise = 0, restChanged = [], usualMoved = [];
+let prev = null, worstRestRise = 0, weekDropped = [], usualMoved = [];
 for (let d = new RealDate(2026, 10, 20, 15); d <= new RealDate(2026, 11, 20, 15); d.setDate(d.getDate() + 1)) {
   NOW = d.getTime();
   const r = weeklyLoadComparison(store, "lbs");
   if (!r) { prev = null; continue; }
   const k = key(d), lift = !!VOL[k];
-  if (prev) {
-    const left = new RealDate(d); left.setDate(left.getDate() - 7);
-    const someoneLeft = !!VOL[key(left)];
-    if (!lift && !someoneLeft && d.getDay() !== 1) {
-      worstRestRise = Math.max(worstRestRise, r.pct - prev.pct);
-      if (r.last7 !== prev.last7) restChanged.push(k);
-    }
-    if (d.getDay() !== 1 && r.usualWeek !== prev.usualWeek) usualMoved.push(k);
+  if (prev && d.getDay() !== 1) {
+    if (!lift) worstRestRise = Math.max(worstRestRise, r.pct - prev.pct);
+    if (r.thisWeek < prev.thisWeek) weekDropped.push(k);
+    if (r.usualWeek !== prev.usualWeek) usualMoved.push(k);
   }
-  console.log(k, lift ? "LIFT" : "    ", String(r.last7).padStart(6), "usual", String(r.usualWeek).padStart(6), `${r.pct > 0 ? "+" : ""}${r.pct}%`.padStart(5), r.label);
+  console.log(k, lift ? "LIFT" : "    ", String(r.thisWeek).padStart(6), "by now", String(r.usualByNow).padStart(6), "of", String(r.usualWeek).padStart(6), `${r.pct > 0 ? "+" : ""}${r.pct}%`.padStart(5), r.label);
   prev = r;
 }
 check("a rest day (not a Monday) never reads heavier than the day before", worstRestRise <= 0, `worst rise ${worstRestRise} pts`);
-check("a rest day never changes Last 7 days unless a workout from 7 days ago left", !restChanged.length, restChanged.join(","));
+check("between Mondays, this week's number never goes down", !weekDropped.length, weekDropped.join(","));
 check("the usual week only changes on a Monday", !usualMoved.length, usualMoved.join(","));
 NOW = new RealDate(2026, 11, 12, 15).getTime();
 const dec12 = weeklyLoadComparison(store, "lbs");
-check("Dec 12: 3 sessions, 76,915 lbs in the last 7 days", dec12 && dec12.sessions7 === 3 && dec12.last7 === 76915, JSON.stringify(dec12));
+check("Sat Dec 12: this week is Mon Dec 7 + Wed Dec 9 = 2 sessions, 53,785 lbs", dec12 && dec12.sessionsWeek === 2 && dec12.thisWeek === 53785 && dec12.dayName === "Saturday", JSON.stringify(dec12));
+check("usual-by-now never exceeds the usual full week", dec12 && dec12.usualByNow <= dec12.usualWeek, JSON.stringify(dec12));
+{
+  // One ordinary Monday session must not read "well ahead": dividing by a tiny usual-Monday made
+  // a single session +several hundred percent.
+  NOW = new RealDate(2026, 11, 14, 15).getTime();
+  const h = { ...history, "2026-12-14": { m: { unit: "lbs", exercises: [{ name: "Barbell Bench Press", sets: [{ weight: "20000", reps: "1", done: true, type: "normal" }] }] } } };
+  const r = weeklyLoadComparison({ history: h }, "lbs");
+  check("one ordinary Monday session is not 'well ahead'", r && r.status !== "muchHeavier", JSON.stringify(r));
+  // On a Sunday, by-now IS the whole week, so it reads exactly like a week-vs-week comparison.
+  NOW = new RealDate(2026, 11, 13, 15).getTime();
+  const s = weeklyLoadComparison(store, "lbs");
+  check("on a Sunday, usual-by-now equals the usual week", s && s.usualByNow === s.usualWeek, JSON.stringify(s));
+}
 check("[control] no baseline -> no box", weeklyLoadComparison({ history: { "2026-12-10": history["2026-12-09"] } }, "lbs") === null);
 {
   // A week of runs is still sessions (audit, Dec 13: it read "0 lbs · 0 sessions").
@@ -62,7 +71,7 @@ check("[control] no baseline -> no box", weeklyLoadComparison({ history: { "2026
   for (const ago of [1, 3]) { const d = new RealDate(NOW); d.setDate(d.getDate() - ago);
     const k = key(d); h2[k] = { ...(h2[k] || {}), [`run${ago}`]: { unit: "lbs", exercises: [{ name: "Treadmill Run", sets: [{ weight: "30", reps: "3", done: true, type: "normal" }] }] } }; }
   const r = weeklyLoadComparison({ history: h2 }, "lbs");
-  check("runs count as sessions in the last 7 days, not as volume", r && r.sessions7 === 5 && r.last7 === 76915 && r.nonLift7 === true, JSON.stringify(r));
+  check("runs count as sessions this week, not as volume", r && r.sessionsWeek === 4 && r.thisWeek === 53785 && r.nonLiftWeek === true, JSON.stringify(r));
 }
 // BODYWEIGHT-ONLY LIFTERS GET THE BOX, IN SETS (Dec 13). Their volume is 0 every week, so the box
 // never appeared. Fixture: pull-ups + push-ups, 3 days a week for 5 weeks, then a bigger last week.
@@ -79,7 +88,7 @@ check("[control] no baseline -> no box", weeklyLoadComparison({ history: { "2026
   const r = weeklyLoadComparison({ history: h }, "lbs");
   check("[bw] a bodyweight-only lifter gets the box", !!r, JSON.stringify(r));
   check("[bw] measured in sets", r && r.measure === "sets", JSON.stringify(r));
-  check("[bw] usual week is 18 sets, last 7 days 30", r && r.usualWeek === 18 && r.last7 === 30 && r.sessions7 === 3, JSON.stringify(r));
+  check("[bw] usual week is 18 sets, this week 30", r && r.usualWeek === 18 && r.thisWeek === 30 && r.sessionsWeek === 3, JSON.stringify(r));
   check("[bw] 30 vs 18 reads much heavier", r && r.status === "muchHeavier", r && r.status);
   // One weighted set anywhere keeps a lifter on volume, so the measure can't flip under them.
   const h2 = JSON.parse(JSON.stringify(h)); h2["2026-12-11"] = { w: { unit: "lbs", exercises: [{ name: "Barbell Bench Press", sets: [{ weight: "135", reps: "5", done: true }] }] } };
@@ -95,7 +104,7 @@ check("[control] no baseline -> no box", weeklyLoadComparison({ history: { "2026
   // Legacy rows (done undefined, reps present) are sets AND sessions.
   const h5 = JSON.parse(JSON.stringify(h)); for (const k of Object.keys(h5)) for (const sid of Object.keys(h5[k])) for (const e of h5[k][sid].exercises) for (const st of e.sets) delete st.done;
   const r5 = weeklyLoadComparison({ history: h5 }, "lbs");
-  check("[bw] legacy rows count sessions too (never 'N sets · 0 sessions')", r5?.last7 === 30 && r5.sessions7 === 3, JSON.stringify(r5));
+  check("[bw] legacy rows count sessions too (never 'N sets · 0 sessions')", r5?.thisWeek === 30 && r5.sessionsWeek === 3, JSON.stringify(r5));
   check("[control] Mo's real history is still volume", weeklyLoadComparison(store, "lbs")?.measure === "volume");
 }
 console.log(fails ? `FAIL all (${fails})` : "PASS all");

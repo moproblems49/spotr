@@ -761,19 +761,24 @@ function suggestNextSet(store, exName, repsTarget, unit, setIndex = 0, opts = {}
 }
 
 
-// ★ LAST 7 DAYS VS YOUR USUAL WEEK — what the Training load box shows (Mo, Dec 13). It replaced
-// the acute:chronic ratio below, which swung 0.2 -> 1.4 -> 0.6 over three ordinary weeks for a
-// lifter training 3-4 days a week, and read "Spike" on a REST day because an old big session fell
-// off the end of its 28-day window. Two plain numbers instead:
-//   * last7: total working volume in the last 7 calendar days, today included — it changes only
-//     when a workout comes in or a workout from 7 days ago leaves, which is what the label says;
-//   * usualWeek: the average of your last LOAD_WEEKS full Monday-Sunday weeks before this one. It
-//     changes ONCE A WEEK, on Monday, so between Mondays a rest day can never move it. A rolling
-//     or tapered daily baseline was tried first and still drifted ~3% per rest day (each rest day
-//     joins the average as a zero), which tipped Dec 12 into "Much heavier" with no workout —
-//     the exact complaint. Weeks before your first workout in the window don't count, so a new
-//     account's usual week isn't diluted by weeks it didn't exist.
-// Returns null until there is a real baseline (>= 3 counted weeks and >= 4 sessions in them).
+// ★ THIS WEEK SO FAR VS YOUR USUAL WEEK BY THIS POINT — the Training load box (Mo, Dec 16).
+// History: an acute:chronic ratio (swung 0.2 -> 1.4 -> 0.6 on ordinary weeks, read "Spike" on a
+// rest day), then "last 7 days vs your usual week" (Dec 13). Mo, Dec 16: "Last 7 days changes,
+// tomorrow I'll have a different number" — a rolling window drops a workout every morning, so the
+// number could fall overnight on a rest day with nothing done. Now it is the calendar week, the
+// same Monday-Sunday week as the streak:
+//   * thisWeek: working volume since Monday, today included. It can only go UP between Mondays.
+//   * usualByNow: what your usual week had done by this weekday (average of your last LOAD_WEEKS
+//     full weeks, each counted only up to the same weekday). Comparing a Wednesday against a whole
+//     week would read "much lighter" every Monday-Thursday.
+//   * usualWeek: the usual full week, for context.
+//   * pct: (thisWeek - usualByNow) as a share of a FULL usual week. Dividing by usualByNow instead
+//     makes Monday explode: one session against a usual Monday of a tenth of a week is +900%.
+//     As a share of the week, one session reads as one session. On Sunday it equals the old
+//     week-vs-week comparison.
+// Both baselines change ONCE A WEEK, on Monday (usualByNow also steps as the weekday advances,
+// which is the honest "your usual week would have done more by now"). Weeks before your first
+// workout in the window don't count. Null until a real baseline (>= 3 weeks, >= 4 sessions).
 const LOAD_WEEKS = 6;
 function weeklyLoadComparison(store, unit = "lbs") {
   const hist = store?.history || {};
@@ -782,60 +787,66 @@ function weeklyLoadComparison(store, unit = "lbs") {
   // Monday of this week at local noon (getDay: 0 = Sunday).
   const mon = new Date(todayNoon); mon.setDate(mon.getDate() - ((mon.getDay() + 6) % 7));
   const weekStart0 = mon.getTime();
+  const dayIdx = (new Date(todayNoon).getDay() + 6) % 7;   // 0 = Monday … 6 = Sunday
   const weeks = new Array(LOAD_WEEKS).fill(0);   // weeks[0] = last week, weeks[5] = six weeks ago
-  let last7 = 0, sessions7 = 0, baseSessions = 0, earliestWeek = -1, nonLift7 = false;
+  const weeksNow = new Array(LOAD_WEEKS).fill(0); // same weeks, counted only up to today's weekday
+  let thisWeek = 0, sessionsWeek = 0, baseSessions = 0, earliestWeek = -1, nonLiftWeek = false;
   // Working-set counts on the same windows, for a bodyweight-only lifter (pull-ups, push-ups, dips),
   // whose lifting VOLUME is 0 every week — so the box never appeared for them (Dec 13).
-  const weeksS = new Array(LOAD_WEEKS).fill(0);
-  let last7S = 0, sessions7S = 0, baseSessionsS = 0, earliestWeekS = -1;
+  const weeksS = new Array(LOAD_WEEKS).fill(0), weeksNowS = new Array(LOAD_WEEKS).fill(0);
+  let thisWeekS = 0, sessionsWeekS = 0, baseSessionsS = 0, earliestWeekS = -1;
   for (const [dk, day] of Object.entries(hist)) {
-    const ts = new Date(dk + "T12:00:00").getTime();
+    const d = new Date(dk + "T12:00:00"); const ts = d.getTime();
     if (isNaN(ts)) continue;
-    const age = Math.round((todayNoon - ts) / 864e5);
-    if (age < 0) continue;
-    const wIdx = ts < weekStart0 ? Math.floor(Math.round((weekStart0 - ts) / 864e5 - 1) / 7) : -1;
+    if (ts > todayNoon + 6 * 36e5) continue;   // a future-dated row counts for nothing
+    const inWeek = ts >= weekStart0 - 6 * 36e5;
+    const wIdx = inWeek ? -1 : Math.floor(Math.round((weekStart0 - ts) / 864e5 - 1) / 7);
+    const byNow = ((d.getDay() + 6) % 7) <= dayIdx;
     for (const sess of Object.values(day || {})) {
       const v = cvt(sessionVolume(sess), sess.unit || "lbs", unit);
       const nSets = (sess.exercises || []).reduce((t, e) => setKindOf(e.name) === "cardio" ? t
         : t + (e.sets || []).filter(st => (st.done === true || (st.done === undefined && parseFloat(st.reps) > 0)) && st.type !== "warmup").length, 0);
       if (nSets > 0) {
-        if (age <= 6) { last7S += nSets; sessions7S++; }
-        if (wIdx >= 0 && wIdx < LOAD_WEEKS) { weeksS[wIdx] += nSets; baseSessionsS++; earliestWeekS = Math.max(earliestWeekS, wIdx); }
+        if (inWeek) { thisWeekS += nSets; sessionsWeekS++; }
+        if (wIdx >= 0 && wIdx < LOAD_WEEKS) { weeksS[wIdx] += nSets; if (byNow) weeksNowS[wIdx] += nSets; baseSessionsS++; earliestWeekS = Math.max(earliestWeekS, wIdx); }
         else if (wIdx >= LOAD_WEEKS) earliestWeekS = LOAD_WEEKS - 1;
       }
-      // A run or a plank day is still a SESSION in the last 7 days, even though it adds no lifting
+      // A run or a plank day is still a SESSION this week, even though it adds no lifting
       // volume — "0 lbs · 0 sessions" over a week of three runs was false (audit, Dec 13).
-      if (age <= 6 && !(v > 0) && (sess.exercises || []).some(e => (e.sets || []).some(st => (st.done === true || (st.done === undefined && parseFloat(st.reps) > 0)) && st.type !== "warmup"))) {
-        sessions7++; nonLift7 = true;
+      if (inWeek && !(v > 0) && (sess.exercises || []).some(e => (e.sets || []).some(st => (st.done === true || (st.done === undefined && parseFloat(st.reps) > 0)) && st.type !== "warmup"))) {
+        sessionsWeek++; nonLiftWeek = true;
       }
       if (!(v > 0)) continue;
-      if (age <= 6) { last7 += v; sessions7++; }
-      if (wIdx >= 0 && wIdx < LOAD_WEEKS) { weeks[wIdx] += v; baseSessions++; earliestWeek = Math.max(earliestWeek, wIdx); }
+      if (inWeek) { thisWeek += v; sessionsWeek++; }
+      if (wIdx >= 0 && wIdx < LOAD_WEEKS) { weeks[wIdx] += v; if (byNow) weeksNow[wIdx] += v; baseSessions++; earliestWeek = Math.max(earliestWeek, wIdx); }
       else if (wIdx >= LOAD_WEEKS) earliestWeek = LOAD_WEEKS - 1;   // history older than the window: count all six
     }
   }
   // Sets only when the usual weeks hold NO lifting volume, so a lifter with a weighted baseline
   // stays on volume and a set of pull-ups can never switch the box's measure under them. Runs still
-  // count as sessions (sessions7 already includes them).
+  // count as sessions (sessionsWeek already includes them).
   // "No baseline volume" is judged on the six counted weeks only: an old weighted session from
   // before them, or one weighted set this week, must not keep a bodyweight lifter's box hidden.
   const bySets = !weeks.some(v => v > 0) && earliestWeekS >= 0;
   if (bySets) {
-    last7 = last7S; baseSessions = baseSessionsS; earliestWeek = earliestWeekS;
-    for (let i = 0; i < LOAD_WEEKS; i++) weeks[i] = weeksS[i];
+    thisWeek = thisWeekS; baseSessions = baseSessionsS; earliestWeek = earliestWeekS;
+    for (let i = 0; i < LOAD_WEEKS; i++) { weeks[i] = weeksS[i]; weeksNow[i] = weeksNowS[i]; }
   }
   const counted = earliestWeek + 1;
   if (counted < 3 || baseSessions < 4) return null;
   const usualWeek = weeks.slice(0, counted).reduce((t, v) => t + v, 0) / counted;
   if (!(usualWeek > 0)) return null;
-  const pct = Math.round((last7 / usualWeek - 1) * 100);
+  const usualByNow = weeksNow.slice(0, counted).reduce((t, v) => t + v, 0) / counted;
+  const pct = Math.round(((thisWeek - usualByNow) / usualWeek) * 100);
+  const dayName = ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"][dayIdx];
   const band =
-    pct <= -40 ? { status: "muchLighter", label: "Much lighter than usual", note: "A light week. Fine for a break; a few in a row and you start losing ground." } :
-    pct < -15  ? { status: "lighter",     label: "Lighter than usual",      note: "Less than your typical week." } :
-    pct <= 15  ? { status: "usual",       label: "About your usual",        note: "Right in line with your typical week." } :
-    pct < 40   ? { status: "heavier",     label: "Heavier than usual",      note: "More than your typical week." } :
-                 { status: "muchHeavier", label: "Much heavier than usual", note: "A big week. Fine now and then — if it keeps up, plan a lighter one." };
-  return { last7: Math.round(last7), sessions7, nonLift7, usualWeek: Math.round(usualWeek), weeksCounted: counted, pct, measure: bySets ? "sets" : "volume", ...band };
+    pct <= -40 ? { status: "muchLighter", label: "Well behind your usual week", note: "A light week so far. Fine for a break; a few in a row and you start losing ground." } :
+    pct < -15  ? { status: "lighter",     label: "Behind your usual pace",      note: `Less than your usual week had done by ${dayName}.` } :
+    pct <= 15  ? { status: "usual",       label: "On your usual pace",          note: `In line with your usual week by ${dayName}.` } :
+    pct < 40   ? { status: "heavier",     label: "Ahead of your usual pace",    note: `More than your usual week had done by ${dayName}.` } :
+                 { status: "muchHeavier", label: "Well ahead of your usual week", note: "A big week. Fine now and then — if it keeps up, plan a lighter one." };
+  return { thisWeek: Math.round(thisWeek), sessionsWeek, nonLiftWeek, usualByNow: Math.round(usualByNow), usualWeek: Math.round(usualWeek),
+    dayName, weeksCounted: counted, pct, measure: bySets ? "sets" : "volume", ...band };
 }
 
 

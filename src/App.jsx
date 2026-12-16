@@ -1,4 +1,4 @@
-// v178091717149
+// v178091717151
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -3903,11 +3903,13 @@ function MuscleHeatmap({ store, setStore, currentUserId, token, unit = "lbs", C 
                 );
               })()}
               </Sheet>
-              {/* TRAINING LOAD — LAST 7 DAYS VS YOUR USUAL WEEK (Mo, Dec 13). It used to be an
-                  acute:chronic ratio with "Spike — this is where injuries happen", which for 3-4
-                  lifting days a week swung 0.2 -> 1.4 -> 0.6 over ordinary weeks and read "Spike" on
-                  a rest day. Two plain numbers and a word now; see weeklyLoadComparison. Hidden
-                  until there is a real baseline (it returns null). */}
+              {/* TRAINING LOAD — THIS WEEK SO FAR VS YOUR USUAL WEEK BY NOW (Mo, Dec 16). It was
+                  "last 7 days", which dropped a workout every morning and could fall overnight on
+                  a rest day. Now it is the Monday-Sunday week (same as the streak), compared with
+                  what your usual week had done by today. On a normal week it is ONE quiet line;
+                  the full card appears only when the week is ahead of or behind your usual pace,
+                  which is the only time it has something to say. See weeklyLoadComparison.
+                  Hidden until there is a real baseline (it returns null). */}
               {(() => {
                 const wl = weeklyLoadComparison(store, store.unit || "lbs");
                 if (!wl) return null;
@@ -3915,34 +3917,43 @@ function MuscleHeatmap({ store, setStore, currentUserId, token, unit = "lbs", C 
                 const u = wl.measure === "sets" ? "sets" : (store.unit || "lbs");
                 // 99,960 must not print "100.0k" beside 100,000's "100k" (audit, Dec 13).
                 const fmtV = v => v >= 99950 ? `${Math.round(v / 1000)}k` : v >= 1000 ? `${(v / 1000).toFixed(1)}k` : `${v}`;
+                if (wl.status === "usual") {
+                  return (
+                    <div data-training-load data-training-load-compact style={{ margin:"2px 16px 10px", padding:"10px 14px", background:C.surface, border:`1px solid ${C.border}`, borderRadius:14, display:"flex", justifyContent:"space-between", alignItems:"baseline", gap:10 }}>
+                      <span style={{ fontSize:11, fontWeight:700, letterSpacing:1.2, color:C.sub, fontFamily:DISPLAY, flexShrink:0 }}>TRAINING LOAD</span>
+                      <span data-training-load-label style={{ fontSize:12, color:C.sub, textAlign:"right" }}>
+                        <span style={{ color:C.text, fontWeight:700 }}>{wl.label}</span>
+                        <span style={{ fontFamily:MONO, fontVariantNumeric:"tabular-nums" }}> · {fmtV(wl.thisWeek)} {u} this week</span>
+                      </span>
+                    </div>
+                  );
+                }
                 // Earned colour only at the ends: a much heavier week in gold (worth noticing), the
                 // rest neutral. Green/red would read as good/bad, and a light week is not "bad".
                 const col = wl.status === "muchHeavier" ? C.gold : C.text;
-                const top = Math.max(wl.last7, wl.usualWeek) * 1.1 || 1;
+                const top = Math.max(wl.thisWeek, wl.usualWeek) * 1.1 || 1;
                 return (
                   <div data-training-load style={{ margin:"2px 16px 10px", padding:"12px 14px", background:C.surface, border:`1px solid ${C.border}`, borderRadius:14 }}>
                     <div style={{ display:"flex", justifyContent:"space-between", alignItems:"baseline", marginBottom:8, gap:10 }}>
                       <span style={{ fontSize:11, fontWeight:700, letterSpacing:1.2, color:C.sub, fontFamily:DISPLAY }}>TRAINING LOAD</span>
-                      <span data-training-load-label style={{ fontSize:12, fontWeight:700, color:col, textAlign:"right" }}>
-                        {wl.label}{wl.status !== "usual" ? ` (${wl.pct > 0 ? "+" : ""}${wl.pct}%)` : ""}
-                      </span>
+                      <span data-training-load-label style={{ fontSize:12, fontWeight:700, color:col, textAlign:"right" }}>{wl.label}</span>
                     </div>
                     <div style={{ display:"flex", justifyContent:"space-between", alignItems:"baseline", fontSize:12, color:C.sub, marginBottom:3 }}>
-                      <span>Last 7 days</span>
+                      <span>This week so far</span>
                       <span style={{ fontFamily:MONO, fontVariantNumeric:"tabular-nums", color:C.text, fontWeight:700 }}>
-                        {fmtV(wl.last7)} {u}<span style={{ color:C.sub, fontWeight:500 }}> · {wl.sessions7} session{wl.sessions7 === 1 ? "" : "s"}</span>
+                        {fmtV(wl.thisWeek)} {u}<span style={{ color:C.sub, fontWeight:500 }}> · {wl.sessionsWeek} session{wl.sessionsWeek === 1 ? "" : "s"}</span>
                       </span>
                     </div>
                     <div style={{ display:"flex", justifyContent:"space-between", alignItems:"baseline", fontSize:12, color:C.sub, marginBottom:8 }}>
-                      <span>Your usual week</span>
-                      <span style={{ fontFamily:MONO, fontVariantNumeric:"tabular-nums", color:C.text, fontWeight:600 }}>~{fmtV(wl.usualWeek)} {u}</span>
+                      <span>Usual by {wl.dayName}</span>
+                      <span style={{ fontFamily:MONO, fontVariantNumeric:"tabular-nums", color:C.text, fontWeight:600 }}>~{fmtV(wl.usualByNow)} {u}<span style={{ color:C.sub, fontWeight:500 }}> of ~{fmtV(wl.usualWeek)}</span></span>
                     </div>
-                    {/* The bar is the last 7 days; the tick is your usual week on the same scale. */}
+                    {/* The bar is this week so far; the tick is where your usual week is by today. */}
                     <div style={{ position:"relative", height:6, borderRadius:3, background:C.divider, overflow:"visible", marginBottom:8 }}>
-                      <div style={{ position:"absolute", inset:0, borderRadius:3, background: wl.status === "muchHeavier" ? C.gold : C.sub, transformOrigin:"left center", transform:`scaleX(${Math.min(1, wl.last7 / top)})` }}/>
-                      <div style={{ position:"absolute", left:`calc(${Math.min(1, wl.usualWeek / top) * 100}% - 1px)`, top:-3, width:2, height:12, borderRadius:1, background:C.text }}/>
+                      <div style={{ position:"absolute", inset:0, borderRadius:3, background: wl.status === "muchHeavier" ? C.gold : C.sub, transformOrigin:"left center", transform:`scaleX(${Math.min(1, wl.thisWeek / top)})` }}/>
+                      <div style={{ position:"absolute", left:`calc(${Math.min(1, wl.usualByNow / top) * 100}% - 1px)`, top:-3, width:2, height:12, borderRadius:1, background:C.text }}/>
                     </div>
-                    <div style={{ fontSize:10, color:C.muted, lineHeight:1.4 }}>{wl.note}{wl.measure === "sets" ? " Counted in working sets, since your lifts are bodyweight." : wl.nonLift7 ? " Lifting volume only — runs and holds aren't counted." : ""}</div>
+                    <div style={{ fontSize:10, color:C.muted, lineHeight:1.4 }}>{wl.note}{wl.measure === "sets" ? " Counted in working sets, since your lifts are bodyweight." : wl.nonLiftWeek ? " Lifting volume only — runs and holds aren't counted." : ""}</div>
                   </div>
                 );
               })()}
@@ -9186,6 +9197,9 @@ function StoryViewer({ user, post, onClose, onNext, onPrev, hasNext, hasPrev, on
       onTouchStart={(e) => { const t = e.touches[0]; startDrag(t.clientX, t.clientY); }}
       onTouchMove={(e) => { const t = e.touches[0]; moveDrag(t.clientX, t.clientY); }}
       onTouchEnd={endDrag}
+      // iOS sends touchcancel, not touchend, when an app switch or system gesture takes the touch.
+      // Snap back rather than act on a half-finished drag (it could otherwise close the story).
+      onTouchCancel={() => { dragStart.current = null; settleBack(); }}
       onMouseDown={(e) => startDrag(e.clientX, e.clientY)}
       onMouseMove={(e) => { if (dragStart.current) moveDrag(e.clientX, e.clientY); }}
       onMouseUp={endDrag}
@@ -10938,6 +10952,8 @@ function InsightCards({ insights, C, big, onDismiss }) {
         onTouchStart={(e) => { e.stopPropagation(); onStart(e.touches[0].clientX, e.touches[0].clientY); }}
         onTouchMove={(e) => { onMove(e.touches[0].clientX, e.touches[0].clientY); if (axis.current === "h") e.stopPropagation(); }}
         onTouchEnd={(e) => { e.stopPropagation(); onEnd(); }}
+        // A cancelled touch (app switch, system gesture) snaps the card back, never dismisses it.
+        onTouchCancel={(e) => { e.stopPropagation(); liveDx.current = 0; onEnd(); }}
         onMouseDown={(e) => onStart(e.clientX, e.clientY)}
         onMouseMove={(e) => { if (start.current != null) onMove(e.clientX, e.clientY); }}
         onMouseUp={onEnd}
@@ -18023,6 +18039,7 @@ function ProfileScreen({ userId, store, setStore, onOpenCoach, currentUserId, on
               onTouchStart={e => { e.stopPropagation(); coverDragStart(e.touches[0].clientY); }}
               onTouchMove={e => { e.stopPropagation(); coverDragMove(e.touches[0].clientY); }}
               onTouchEnd={e => { e.stopPropagation(); coverDragEnd(); }}
+              onTouchCancel={e => { e.stopPropagation(); coverDragEnd(); }}
               onMouseDown={e => {
                 e.preventDefault();
                 coverDragStart(e.clientY);
@@ -23864,6 +23881,15 @@ function AppInner() {
                 touchStartY.current = 0;
                 pullState.current.dist = 0;
               }
+            }}
+            // A cancelled touch (app switch, system gesture) drops the pull without refreshing;
+            // without this the feed stayed pulled down with the spinner showing.
+            onTouchCancel={() => {
+              pullState.current.pulling = false;
+              if (isRefreshing) return;
+              setPullDist(0);
+              touchStartY.current = 0;
+              pullState.current.dist = 0;
             }}
             style={{ overflowY:"auto", flex:1, position:"relative", paddingBottom:NAV_CLEARANCE }}
           >

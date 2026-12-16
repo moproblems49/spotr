@@ -6461,6 +6461,35 @@ light themes; the strength ladder's `Advanced` is still the volt accent literall
 and the silhouette's `bodyCol` key on `isDark` rather than the palette, so they are neutral greys
 on Arctic/Halloween rather than tuned to them.
 
+## ★★ STUCK SWIPE STATE, AND TRAINING LOAD BECAME A CALENDAR WEEK (Dec 16 2026)
+- **Set rows stuck green or red (Mo, from a screenshot).** Two causes, both in `SetRow`'s swipe.
+  (1) The hint opacities are written straight to the DOM mid-drag, and the reset relied on
+  `setSwipeDir(null)` making React rewrite them. The FIRST frame commits one direction, so the
+  OTHER hint's committed opacity is 0 and resetting it to 0 is an `Object.is` no-op: start right,
+  swing left, let go, and the red stays painted forever (it shows through a ticked row's
+  translucent green). `resetSwipeVisual()` now writes the rest values directly. (2) There was no
+  `onTouchCancel`, and iOS sends touchcancel, not touchend, on an app switch or a system gesture,
+  so the row stayed shifted and tinted. Cancel resets without ticking or deleting, and
+  `visibilitychange` to hidden cancels a drag in progress. Guard: `pw_stuckhint`, red-proofed at
+  4 failures (old code: green opacity 1 and the row stuck at 55px).
+  **The sweep that followed found the missing cancel in five more gestures**: StoryViewer (a
+  half-finished drag could later act on stale state), InsightCards, the profile cover drag, the
+  feed's own pull-to-refresh (stayed pulled down with the spinner showing) and AuthScreen's Start
+  Tracking press (stayed at scale 0.98). Every gesture with an `onTouchEnd` should have an
+  `onTouchCancel` that SNAPS BACK rather than commits. Check a new one by
+  eye: the cancel sits on its own line beside `onTouchEnd`, so a one-line grep cannot pair them. SetRow's custom memo comparator was checked in the same pass: it
+  compares every prop the row draws (it was the cause of the Dec 15 "Keep pushing" bug).
+- **Training Load is "this week so far vs your usual week by today" (Mo, Dec 16).** The rolling
+  "last 7 days" dropped a workout every morning, so the number could FALL overnight on a rest day.
+  Now Monday-Sunday (same week as the streak), compared against what your usual week had done by
+  the same weekday. **`pct` is the gap as a share of a FULL usual week, never divided by the
+  usual-by-now**: a usual Monday is a tenth of a week, so dividing by it made one ordinary Monday
+  session read +323% "well ahead" (measured on Mo's data in the red-proof). On Sunday it equals the
+  old week-vs-week comparison. On a normal week the card is ONE line ("On your usual pace · 13.0k
+  lbs this week", `data-training-load-compact`); the full card appears only ahead of or behind
+  pace. Guards: `sim_weeklyload` (this week never goes down between Mondays, the Monday trap,
+  Sunday equivalence) and `pw_trainingload` (compact vs full, fixtures built relative to today).
+
 ## ★★ SCENE BACKDROPS: Halloween, Fall and Summer paint a picture behind the app (Sep 29)
 Mo, after a real-app mockup: "Add to the app." `THEME_BACKDROPS` maps a theme id to an SVG in
 `src/assets/themebg/`, referenced via `new URL(…, import.meta.url)` (not `?url`, which esbuild cannot load and which broke every sim) so Vite emits each as its own hashed file: it is
