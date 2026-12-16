@@ -1,4 +1,4 @@
-// v178091717148
+// v178091717149
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -8197,6 +8197,33 @@ const SetRow = memo(function SetRow({ set, si, prevIndex, ei, exName, store, uni
       if (deleteIconRef.current) deleteIconRef.current.style.transform = `scale(${Math.min(1, Math.abs(clamped) / delThresh)})`;
     }
   }
+  // STUCK GREEN / RED ROWS (Mo, Dec 16: "some sets get stuck on this green or red"). Two causes:
+  // (1) the hint opacity is written straight to the DOM mid-drag, and React only overwrites it at
+  // rest if the value it last COMMITTED differs. The first frame commits ONE direction; drag the
+  // other way and the other hint's committed opacity is still 0, so the reset to 0 is an Object.is
+  // no-op and the ref-written opacity stays on screen. (2) iOS fires touchcancel, not touchend,
+  // when a system gesture, an app switch or a scroll takes the touch, and there was no handler at
+  // all. So the hints are reset by direct write, and cancel resets without committing anything.
+  function resetSwipeVisual() {
+    if (checkHintRef.current) checkHintRef.current.style.opacity = 0;
+    if (checkIconRef.current) checkIconRef.current.style.transform = "scale(0)";
+    if (deleteHintRef.current) deleteHintRef.current.style.opacity = 0;
+    if (deleteIconRef.current) deleteIconRef.current.style.transform = "scale(0)";
+    setSwipeDx(0);
+    setSwipeDir(null);
+    swipeState.current = { startX: 0, startY: 0, dx: 0, swiping: false, locked: null,
+      delThresh: swipeState.current.delThresh };
+  }
+  function onTouchCancel() {
+    clearLongPress();
+    resetSwipeVisual();
+  }
+  // Backgrounding the app mid-drag can deliver neither end nor cancel.
+  useEffect(() => {
+    const onHide = () => { if (document.hidden && swipeState.current.swiping) onTouchCancel(); };
+    document.addEventListener("visibilitychange", onHide);
+    return () => document.removeEventListener("visibilitychange", onHide);
+  }, []);
   function onTouchEnd() {
     clearLongPress();
     const dx = swipeState.current.dx;
@@ -8211,10 +8238,7 @@ const SetRow = memo(function SetRow({ set, si, prevIndex, ei, exName, store, uni
       haptic("delete");
     }
     // One state update at gesture end to flip the transition back on and animate to rest.
-    setSwipeDx(0);
-    setSwipeDir(null);
-    swipeState.current = { startX: 0, startY: 0, dx: 0, swiping: false, locked: null,
-      delThresh: swipeState.current.delThresh };
+    resetSwipeVisual();
   }
 
   // prevIndex is the set's position among working (non-warmup) sets; warmups get -1.
@@ -8300,6 +8324,7 @@ const SetRow = memo(function SetRow({ set, si, prevIndex, ei, exName, store, uni
         onTouchStart={onTouchStart}
         onTouchMove={onTouchMove}
         onTouchEnd={onTouchEnd}
+        onTouchCancel={onTouchCancel}
         style={{
           background:isDone?`${C.green}0E`:C.surface,
           // Explicit per-side borders (no `border` shorthand): React can't reliably diff a
