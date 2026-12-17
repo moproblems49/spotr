@@ -1,4 +1,4 @@
-// v178091717152
+// v178091717153
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -2920,6 +2920,12 @@ function ThemeDecor({ kind }) {
   // which in this app is many times a second.
   const bits = useMemo(() => {
     const r = (a, b) => a + Math.random() * (b - a);
+    // ★ REDUCE MOTION FREEZES EACH TRAVELLER WHERE ITS DELAY PUT IT, so a random phase can freeze
+    // one off-screen or mid-fade. Quadball has only five and sometimes showed two. Under Reduce
+    // Motion the delay is drawn from the stretch of the path that is on screen and fully opaque
+    // (measured per keyframe); with motion on the delays are unchanged.
+    const reduced = typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    const phase = (dur, lo, hi, anyDelay) => reduced ? -dur * r(lo, hi) : anyDelay;
     // Size and alpha are per-shape, not shared: a line-drawn snowflake reads at 9px and a FILLED
     // leaf at the same size is a brown dot — measured on the first Fall screenshot, which is
     // exactly what it looked like. Solid glyphs need both more area and more opacity.
@@ -2957,8 +2963,8 @@ function ThemeDecor({ kind }) {
       // Kept to the MIDDLE band on purpose. The tab row sits at a fixed 47-87px, so a percentage
       // that looks safe on a tall phone lands on the labels on a short one — the documented
       // "a percentage is the wrong unit for clear of the header" trap. 28%+ clears it everywhere.
-      snitches: [0, 1].map(() => ({ left: r(8, 72), top: r(28, 64), dur: r(19, 30), delay: -r(0, 26) })),
-      bludgers: [0, 1].map(() => ({ top: r(32, 60), size: r(13, 20), dur: r(30, 48), delay: -r(0, 40) })),
+      snitches: [0, 1].map(() => { const dur = r(19, 30); return { left: r(8, 72), top: r(28, 64), dur, delay: phase(dur, 0.15, 0.28, -r(0, 26)) }; }),
+      bludgers: [0, 1].map(() => { const dur = r(30, 48); return { top: r(32, 60), size: r(13, 20), dur, delay: phase(dur, 0.38, 0.78, -r(0, 40)) }; }),
       // Same middle band as the snitch and the bludger, for the same measured reason: the tab row
       // sits at a FIXED 47-87px, so a percentage that clears it on a tall phone lands on the labels
       // on a short one. The arc adds +-9vh, and 30% of the shortest phone this ships to is still
@@ -2969,7 +2975,7 @@ function ThemeDecor({ kind }) {
       // short one. The bat also carries +-9vh of swoop, so its band starts lower than the others'.
       bees: [0, 1].map(() => ({ left: r(4, 52), top: r(30, 62), dur: r(15, 24), delay: -r(0, 20) })),
       bats: [0].map(() => ({ top: r(34, 54), size: r(30, 42), dur: r(17, 26), delay: -r(0, 22) })),
-      quaffles: [0].map(() => ({ top: r(38, 62), size: r(19, 26), dur: r(26, 40), delay: -r(0, 34) })),
+      quaffles: [0].map(() => { const dur = r(26, 40); return { top: r(38, 62), size: r(19, 26), dur, delay: phase(dur, 0.35, 0.75, -r(0, 34)) }; }),
       butterflies: [0, 1].map(i => ({ left: r(10, 70), top: r(22, 62), dur: r(26, 38), delay: -r(0, 30),
                                       tint: i ? "rgba(255,214,235,0.9)" : "rgba(249,186,211,0.92)" })),
       // Pinned to the TOP BAND. At top: r(6,26) a cloud sailed across the middle of the screen and
@@ -10971,7 +10977,7 @@ function InsightCards({ insights, C, big, onDismiss }) {
         }}
       >
         <div style={{ width: big ? 44 : 38, height: big ? 44 : 38, borderRadius: big ? 13 : 11, flexShrink:0, background:C.primary, color:C.onPrimary, display:"flex", alignItems:"center", justifyContent:"center" }}>
-          <Icon name={insight.icon === "flame" ? "flame" : insight.icon === "trophy" ? "trophy" : "trending-up"} size={big ? 22 : 19} color="#fff"/>
+          <Icon name={insight.icon === "flame" ? "flame" : insight.icon === "trophy" ? "trophy" : "trending-up"} size={big ? 22 : 19} color={C.onPrimary}/>
         </div>
         <div style={{ flex:1, minWidth:0 }}>
           <div style={{ fontSize: big ? 15 : 14, fontWeight:700, color:C.text, letterSpacing:-0.2 }}>{insight.headline}</div>
@@ -14410,7 +14416,7 @@ function WorkoutTracker({ store, setStore, onShareWorkout, onSaveWorkout, onSave
                               <div style={{ fontSize:11, color:C.sub }}>{(g.members||[]).length} member{(g.members||[]).length===1?"":"s"}</div>
                             </div>
                             <div style={{ width:20, height:20, borderRadius:6, border:`2px solid ${checked?C.accent:C.border}`, background:checked?C.primary:"none", display:"flex", alignItems:"center", justifyContent:"center" }}>
-                              {checked && <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>}
+                              {checked && <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke={C.onPrimary} strokeWidth="4" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>}
                             </div>
                           </div>
                         );

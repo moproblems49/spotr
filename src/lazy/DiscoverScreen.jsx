@@ -466,7 +466,7 @@ export default function DiscoverScreen({ store, setStore, currentUserId, onUserC
                           border:`2px solid ${picked ? C.accent : C.border}`, background: picked ? C.primary : "transparent",
                           display:"flex", alignItems:"center", justifyContent:"center",
                         }}>
-                          {picked && <Icon name="check" size={13} color="#fff"/>}
+                          {picked && <Icon name="check" size={13} color={C.onPrimary}/>}
                         </div>
                       </button>
                     );

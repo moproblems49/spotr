@@ -6497,6 +6497,19 @@ on Arctic/Halloween rather than tuned to them.
   pace. Guards: `sim_weeklyload` (this week never goes down between Mondays, the Monday trap,
   Sunday equivalence) and `pw_trainingload` (compact vs full, fixtures built relative to today).
 
+## ★ WHITE GLYPHS ON C.primary, AND FROZEN BALLS OFF SCREEN (Dec 17 2026)
+- **A tick or icon inside a `C.primary` fill must take `C.onPrimary`, never `"#fff"`.** C.primary
+  is near-WHITE on every dark theme, so a white glyph there vanishes. Mo found two on Halloween from
+  his phone (the insight card's trending-up icon, the share-to-groups checkbox tick); a sweep found
+  two more (Discover's member-picker tick, onboarding's closing tick, which every dark-theme signup
+  sees). `sim_accentbutton` only polices C.accent fills, so nothing could see these. Guard:
+  `sim_primaryink` (strips comments first: the first draft flagged prose ABOUT this bug;
+  red-proofed on the onboarding tick).
+- **Reduce Motion froze each Quadball ball at a random point on its path**, sometimes off screen or
+  mid-fade, so the theme could show only 2 of 5 (`pw_decorreduced` failed ~1 run in 3). Under
+  Reduce Motion the snitch/bludger/quaffle delays are now drawn from the on-screen, fully opaque
+  stretch of each keyframe (`phase()` in ThemeDecor's memo); with motion on nothing changes.
+
 ## ★★ SCENE BACKDROPS: Halloween, Fall and Summer paint a picture behind the app (Sep 29)
 Mo, after a real-app mockup: "Add to the app." `THEME_BACKDROPS` maps a theme id to an SVG in
 `src/assets/themebg/`, referenced via `new URL(…, import.meta.url)` (not `?url`, which esbuild cannot load and which broke every sim) so Vite emits each as its own hashed file: it is

@@ -142,7 +142,7 @@ export default function Onboarding({ C, onComplete, suggestedUsers = [] }) {
         {inClosing ? (
           <div key="closing" className="seshd-enter" style={{ width:"100%", maxWidth:340 }}>
             <div style={{ width:88, height:88, borderRadius:24, background:C.primary, color:C.onPrimary, display:"flex", alignItems:"center", justifyContent:"center", marginBottom:28, marginLeft:"auto", marginRight:"auto" }}>
-              <Icon name="check" size={42} color="#fff" strokeWidth={2}/>
+              <Icon name="check" size={42} color={C.onPrimary} strokeWidth={2}/>
             </div>
             <div style={{ fontSize:28, fontWeight:800, color:C.text, marginBottom:12, letterSpacing:-0.6, lineHeight:1.15 }}>You're all set</div>
             <div style={{ fontSize:15, color:C.sub, lineHeight:1.5, marginBottom:8 }}>
