@@ -6510,6 +6510,21 @@ on Arctic/Halloween rather than tuned to them.
   Reduce Motion the snitch/bludger/quaffle delays are now drawn from the on-screen, fully opaque
   stretch of each keyframe (`phase()` in ThemeDecor's memo); with motion on nothing changes.
 
+## ★ DONE SETS BLENDED IN ON QUADBALL; THE FINISH LIST AND PR LABELS (Dec 18 2026)
+- **A done set row was a 5.5% green wash, ~1.1:1 in brightness on every theme.** It read only
+  because the HUE shifted toward green; Quadball's canvas is already green, so done and undone rows
+  matched (Mo, from his phone). `doneTint(C)` derives it per palette: the smallest mix of surface
+  toward green that clears 1.25:1 luminance (border 1.8:1), plus `sub`/`muted` inks lifted to
+  4.5:1 on that tint, because a darker tint pulled the row's small grey labels to 3.85:1 on light.
+  SetRow re-themes `C` when the set is done. Brightness, not hue, is the lever that works on any
+  canvas. Guard: `sim_donetint` sweeps every registered theme (red-proofed: old wash fails 20).
+- **The finish screen sliced "BEAT LAST TIME" to 4** with no "+N more" (Muse). It lists every
+  improved lift now; the card height is content-driven. Guard: `pw_finishwins` (6 lifts; red-proofed
+  at "listed 4"). The SHARE IMAGE still shows the top 3, deliberately: it is a highlight in fixed space.
+- **The PR tiles say "Lifts PR'd"** (Friends Activity, Weekly Review): the number is different
+  lifts that set a record, and "PRs" alone read as a trophy count (Muse saw 20 trophies over 12 lifts
+  and could not reconcile it). Wrapped's frozen card keeps "PRS".
+
 ## ★★ SCENE BACKDROPS: Halloween, Fall and Summer paint a picture behind the app (Sep 29)
 Mo, after a real-app mockup: "Add to the app." `THEME_BACKDROPS` maps a theme id to an SVG in
 `src/assets/themebg/`, referenced via `new URL(…, import.meta.url)` (not `?url`, which esbuild cannot load and which broke every sim) so Vite emits each as its own hashed file: it is

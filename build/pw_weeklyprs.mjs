@@ -117,9 +117,9 @@ const body = await page.evaluate(() => document.body.innerText);
 check("0. the Friends Activity screen is up, headed LAST 7 DAYS",
   /Friends Activity/i.test(body) && /LAST 7 DAYS/i.test(body), body.slice(0, 140).replace(/\n/g, " | "));
 
-// Read the "You" row's PR tile by position: the three tiles are Sessions / Volume / PRs.
+// Read the "You" row's PR tile by position: the three tiles are Sessions / Volume / Lifts PR'd.
 const myPrs = await page.evaluate(() => {
-  const label = [...document.querySelectorAll("div")].filter(d => (d.textContent||"").trim() === "PRs");
+  const label = [...document.querySelectorAll("div")].filter(d => (d.textContent||"").trim() === "Lifts PR'd");
   for (const l of label) {
     const tile = l.parentElement;
     const num = tile && tile.firstElementChild;

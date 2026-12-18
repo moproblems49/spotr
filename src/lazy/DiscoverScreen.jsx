@@ -1220,7 +1220,8 @@ function FriendsActivityScreen({ store, currentUserId, C, unit, onBack, onUserCl
                 {[
                   ["Sessions", stats.sessions],
                   [`Volume (${(unit||"lbs")})`, stats.loaded && stats.volume > 1000 ? (stats.volume/1000).toFixed(1)+"k" : stats.volume],
-                  ["PRs", stats.prs],
+                  // Different lifts that set a record in the last 7 days, not trophies (Muse, Dec 18).
+                  ["Lifts PR'd", stats.prs],
                 ].map(([label, val], j) => (
                   <div key={label} style={{ flex:1, padding:"10px 6px", textAlign:"center", borderRight: j<2 ? `1px solid ${C.divider}` : "none" }}>
                     {!stats.loaded && !isMe ? (

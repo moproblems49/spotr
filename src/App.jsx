@@ -1,4 +1,4 @@
-// v178091717153
+// v178091717155
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -3421,6 +3421,37 @@ function _mixHex(from, to, t) {
   const [a, b] = [rgb(from), rgb(to)];
   return "#" + [0, 1, 2].map(i => Math.round(a[i] + (b[i] - a[i]) * t).toString(16).padStart(2, "0")).join("");
 }
+// ★ A FINISHED SET MUST READ AS FINISHED ON EVERY THEME, INCLUDING ONES THAT DO NOT EXIST YET.
+// The done row was C.surface with a 5.5% wash of C.green on top. That is ~1.1:1 in BRIGHTNESS on
+// every theme; on most it still read because the wash shifted the HUE toward green. On Quadball the
+// canvas is already pitch-green, so the hue shift is nothing and the done row blended into the
+// undone ones (Mo, from his phone, Dec 18). Brightness is the one lever that works on any canvas,
+// so the tint is DERIVED: the smallest mix of surface toward green that clears 1.25:1 luminance
+// contrast against the plain surface (and the border 1.8:1), measured per palette. A future theme
+// gets a visible done state for free, and `sim_donetint` sweeps every registered theme.
+const _doneTintCache = new Map();
+function _lum(h) {
+  const c = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255)
+    .map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+}
+function _ratio(a, b) { const x = _lum(a), y = _lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
+function doneTint(C) {
+  const key = `${C.surface}|${C.green}`;
+  const hit = _doneTintCache.get(key); if (hit) return hit;
+  const pick = (min) => { for (let t = 0.04; t <= 0.9; t += 0.01) { const m = _mixHex(C.surface, C.green, t); if (_ratio(m, C.surface) >= min) return m; } return _mixHex(C.surface, C.green, 0.9); };
+  // The tint is a step off the surface, so the row's grey text loses contrast on it. Lift sub/muted
+  // toward C.text until each clears 4.5:1 on the tint (they clear it on the surface by design).
+  const bg = pick(1.25);
+  const lift = ink => { for (let t = 0; t <= 1; t += 0.02) { const m = _mixHex(ink, C.text, t); if (_ratio(m, bg) >= 4.5) return m; } return C.text; };
+  const sub = /^#[0-9a-f]{6}$/i.test(C.sub || "") ? lift(C.sub) : C.sub;
+  const muted = /^#[0-9a-f]{6}$/i.test(C.muted || "") ? lift(C.muted) : C.muted;
+  const themed = new WeakMap();
+  const out = { bg, border: pick(1.8), sub, muted,
+    theme: c => { let t = themed.get(c); if (!t) { t = { ...c, sub, muted }; themed.set(c, t); } return t; } };
+  _doneTintCache.set(key, out);
+  return out;
+}
 // ★★ THE NAV PILL AND TOP BAR WERE `isDark ? grey : white`, SO NINE THEMES SHARED TWO CHROMES.
 // Mo: "Our themes don't differ much in color, we need to fix." Measured, that is most of the
 // reason: the two elements visible on EVERY screen were hardcoded to one grey glass for all five
@@ -3459,7 +3490,7 @@ function bodyGreys(C) {
 // Exported for src/lazy/Onboarding.jsx, whose body-map picker draws the same silhouette. It is
 // DERIVED from the palette rather than hardcoded (see the note above), so a lazy file that keeps
 // its own copy would be a second answer to "what colour is the body" the moment a theme is added.
-export { bodyGreys };
+export { bodyGreys, doneTint, THEMES };
 // ★ A CATEGORY COLOUR MUST NOT LAND ON THE THEME'S OWN ACCENT. The accent is reserved for things
 // you EARNED (PRs, progress, the streak), so a muscle-group bar or a strength level painted in it
 // reads as one of those. The category maps are written once per light/dark, while every theme picks
@@ -8114,7 +8145,10 @@ function SwipeToDismissRow({ onDismiss, C, children }) {
     </div>
   );
 }
-const SetRow = memo(function SetRow({ set, si, prevIndex, ei, exName, store, unit, repsTarget, barType, deloadDismissed, onUpdate, onToggleDone, onDelete, onCopyToNext, onFocusInput, onBlurInput, C }) {
+const SetRow = memo(function SetRow({ set, si, prevIndex, ei, exName, store, unit, repsTarget, barType, deloadDismissed, onUpdate, onToggleDone, onDelete, onCopyToNext, onFocusInput, onBlurInput, C: C0 }) {
+  // A finished row sits on doneTint's bg, which is a visible step off C.surface — so its grey labels
+  // ("PER SIDE", "LBS", e1RM) use the lifted sub/muted inks that keep 4.5:1 on that tint.
+  const C = set.done ? doneTint(C0).theme(C0) : C0;
   const [showTypeMenu, setShowTypeMenu] = useState(false);
   const [showRpe, setShowRpe] = useState(false);
   const [menuPos, setMenuPos] = useState(null);
@@ -8281,7 +8315,8 @@ const SetRow = memo(function SetRow({ set, si, prevIndex, ei, exName, store, uni
   // weight/reps value, the unit/"reps" label). Dark theme already clears it (7-8:1) and stays as
   // C.green/C.muted. Deepened just enough to clear 4.5:1 against either plausible parent bg.
   const doneGreenInk = C.isDark ? C.green : "#04704f";
-  const doneMutedInk = C.isDark ? C.muted : "#66635f";
+  // Only read when the set is done, where C is already doneTint-themed (muted lifted to 4.5:1).
+  const doneMutedInk = C.muted;
 
   // Duration-based exercise detection — show duration input instead of weight + reps.
   // Cardio (running, biking) tracks duration + distance. Yoga tracks duration only.
@@ -8345,13 +8380,13 @@ const SetRow = memo(function SetRow({ set, si, prevIndex, ei, exName, store, uni
         onTouchEnd={onTouchEnd}
         onTouchCancel={onTouchCancel}
         style={{
-          background:isDone?`${C.green}0E`:C.surface,
+          background:isDone?doneTint(C).bg:C.surface,
           // Explicit per-side borders (no `border` shorthand): React can't reliably diff a
           // shorthand + longhand mix on the same element when either side changes (isDone /
           // set type), and warns "Updating a style property during rerender".
-          borderTop:`1.5px solid ${isDone?C.green+"30":C.divider}`,
-          borderRight:`1.5px solid ${isDone?C.green+"30":C.divider}`,
-          borderBottom:`1.5px solid ${isDone?C.green+"30":C.divider}`,
+          borderTop:`1.5px solid ${isDone?doneTint(C).border:C.divider}`,
+          borderRight:`1.5px solid ${isDone?doneTint(C).border:C.divider}`,
+          borderBottom:`1.5px solid ${isDone?doneTint(C).border:C.divider}`,
           // Colored left stripe for non-normal set types — visually rhythmic across an exercise.
           // Always 4px so changing the type doesn't shift layout; transparent when "normal".
           borderLeft: `4px solid ${setType.id !== "normal" ? setTypeStripe : "transparent"}`,
@@ -14228,7 +14263,10 @@ function WorkoutTracker({ store, setStore, onShareWorkout, onSaveWorkout, onSave
                       sheet's C.surface/C.accent tokens it used outside — the card is fixed-dark on
                       every theme, so theme tokens would have been unreadable here. */}
                   {(() => {
-                    const wins = (workoutSummary.wins || []).filter(w => w.kind !== "first").slice(0, 4);
+                    // EVERY lift that improved, not the first four (Muse, Dec 18: six improved and two silently
+                    // vanished, which read as "those didn't improve"). The card's height is content-driven
+                    // and the sheet scrolls, so a long list costs a scroll, never a lie by omission.
+                    const wins = (workoutSummary.wins || []).filter(w => w.kind !== "first");
                     if (!wins.length) return null;
                     return (
                       <div style={{
@@ -19485,7 +19523,9 @@ function AICoachSheet({ open, store, setStore, unit, C, onClose, reviewStatus, o
           const tiles = [
             { label: "SESSIONS", value: String(s.sessions || 0) },
             { label: "VOLUME", value: volDisp, unit: (unit || "lbs") },
-            { label: "PRS", value: String(s.prs || 0) },
+            // Says WHAT it counts: different lifts that set a record. "PRS" alone read as a trophy count,
+            // so 20 trophies over 12 lifts looked like a wrong "12" (Muse, Dec 18).
+            { label: "LIFTS PR'D", value: String(s.prs || 0) },
             // Name the lift: "390×8 lbs" alone did not say which exercise it was (Muse, Dec 3).
             ...(s.topSet ? [{ label: "TOP SET", value: `${s.topSet.weight}×${s.topSet.reps}`, unit: (unit || "lbs"), sub: s.topSet.lift || null }] : []),
           ];
