@@ -1,4 +1,4 @@
-// v178091717156
+// v178091717157
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -6850,6 +6850,33 @@ export function safeMediaSrc(url) {
     if (!u.pathname.startsWith("/storage/v1/object/")) return null;
     return u.href;
   } catch { return null; }
+}
+
+// The finish sheet's share-image thumbnail. The SVG goes through a blob: URL rather than a
+// data:image/svg+xml one, because safeMediaSrc rejects SVG data URIs on purpose (they can carry
+// script) and every <img> in the app goes through that gate. Our own SVG, so blob: is safe.
+function ShareCardThumb({ summary, unit }) {
+  const [url, setUrl] = useState(null);
+  // The caption and photo drafts live on this same object, so keying on the object would rebuild
+  // the image on every keystroke and blink the thumbnail. Key on everything else.
+  const { captionDraft, photoDraft, ...drawn } = summary || {};
+  const key = JSON.stringify(drawn);
+  useEffect(() => {
+    let u = null;
+    try {
+      const dateLabel = new Date().toLocaleDateString("en-US", { month:"short", day:"numeric", year:"numeric" });
+      u = URL.createObjectURL(new Blob([buildWorkoutShareSVG(summary, unit, dateLabel)], { type:"image/svg+xml" }));
+      setUrl(u);
+    } catch { setUrl(null); }
+    return () => { if (u) URL.revokeObjectURL(u); };
+  }, [key, unit]); // eslint-disable-line
+  const src = safeMediaSrc(url);
+  return (
+    <div data-share-thumb style={{ width:72, height:90, flexShrink:0, borderRadius:8, overflow:"hidden",
+      transform:"rotate(-3deg)", boxShadow:"0 4px 14px rgba(0,0,0,0.35)", background:"#0A0A0A" }}>
+      {src && <img src={src} alt="" style={{ width:"100%", height:"100%", display:"block" }}/>}
+    </div>
+  );
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -14341,10 +14368,19 @@ function WorkoutTracker({ store, setStore, onShareWorkout, onSaveWorkout, onSave
                   const ok = await shareSvgCard(svg, "seshd-workout.png", "My Seshd workout", 1080, 1350,
                     `Logged on Seshd — ${APP_STORE_URL}`);
                   if (!ok) toast("Couldn't make the image — try again", "error");
-                }} style={{ width:"100%", marginBottom:16, background:C.surface, color:C.text, border:`1px solid ${C.border}`,
-                  borderRadius:12, padding:"12px 12px", fontSize:13, fontWeight:700, cursor:"pointer", fontFamily:F,
-                  display:"flex", alignItems:"center", justifyContent:"center", gap:8 }}>
-                  <Icon name="share" size={15} color={C.text}/> Share as image
+                }} style={{ width:"100%", marginBottom:16, background:C.surface, color:C.text, border:`1px solid ${C.overlayEdge}`,
+                  borderRadius:16, padding:12, cursor:"pointer", fontFamily:F, textAlign:"left",
+                  display:"flex", alignItems:"center", gap:14 }}>
+                  {/* A picture of what you will post sells the button better than a label for it
+                      (Mo, Dec 19: approved from a preview). Same SVG builder the share uses. */}
+                  <ShareCardThumb summary={workoutSummary} unit={unit}/>
+                  <div style={{ flex:1, minWidth:0 }}>
+                    <div style={{ fontSize:15, fontWeight:800, color:C.text }}>Share to your story</div>
+                    <div style={{ fontSize:12, color:C.sub, marginTop:3, lineHeight:1.4 }}>Your stats as an image for Instagram or a group chat, with a QR to Seshd</div>
+                  </div>
+                  <div style={{ width:36, height:36, borderRadius:"50%", background:C.primary, display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0 }}>
+                    <Icon name="share" size={16} color={C.onPrimary}/>
+                  </div>
                 </button>
 
                 {/* Offer to save mid-workout changes back to the program */}

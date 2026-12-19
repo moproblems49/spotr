@@ -106,7 +106,7 @@ const finish = async (page) => {
 {
   const page = await boot({ session: SESSION, history: OLD });
   await finish(page);
-  const fin = await page.getByText(/Share as image/).count();
+  const fin = await page.locator("[data-share-image]").count();
   check("[control] a later finish reached the summary", fin > 0);
   check("a later finish is the normal one", await page.locator("[data-first-finish]").count() === 0 && await page.locator("[data-starting-numbers]").count() === 0);
   await page.close();

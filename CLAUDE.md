@@ -4398,11 +4398,10 @@ two-line text block — so label length is free here and row COUNT is not.
   4. **Sign in with Apple** — required before any social login ships (Mac day; capability is ticked).
   5. **Apple Watch app / Live Activity rest timer** — native, Mac day, large.
   6. **Multi-week programs** (week 1..N with progression baked in) — real schema work.
-  7. **More prominent "Share as image" on the finish screen** — preview approved-or-not pending:
-     a card with a live thumbnail of the actual image, "Share to your story", and a round share
-     button. If built, the thumbnail's `data:image/svg+xml` src must go through a gate `sim_mediasrc`
-     accepts (safeMediaSrc rejects svg data URIs on purpose), and `pw_finishcard`'s footer limits
-     still apply (it sits in the scroller, so they do).
+  7. ~~More prominent "Share as image"~~ — **SHIPPED Dec 19 (`2026-12-19b`)**: `ShareCardThumb`
+     draws the real share SVG through a `blob:` URL (safeMediaSrc rejects svg data URIs on purpose),
+     keyed on the summary MINUS `captionDraft`/`photoDraft` so typing a caption does not rebuild it.
+     `pw_sharecard` 1a2 asserts the thumbnail decodes at 4:5 (red-proofed).
 - **The password screens — PARTLY SHIPPED Dec 14 2026 (from a design video Mo saw).** `PasswordField`
   (App.jsx, beside `NewPasswordScreen`, imported by AuthScreen) is now the ONE password box: a
   show/hide eye on all three fields (sign-in, sign-up, both new-password fields) and, on sign-up and

@@ -76,7 +76,12 @@ await page.evaluate(() => { const b = [...document.querySelectorAll("button")].f
 await page.waitForTimeout(2200);
 check("[control] the finish sheet is up", await page.evaluate(() => !!document.getElementById("workout-card")));
 const btn = await page.evaluate(() => { const b = document.querySelector("[data-share-image]"); return b ? (b.textContent||"").trim() : null; });
-check("1a. the finish sheet offers Share as image", btn === "Share as image", String(btn));
+check("1a. the finish sheet offers the story share", /Share to your story/.test(btn || ""), String(btn));
+// The card shows a picture of the image it will share. A blob that never loads would leave an
+// empty dark tile above a promise, so assert the <img> actually decoded at a real size.
+await page.waitForFunction(() => { const i = document.querySelector("[data-share-thumb] img"); return i && i.complete && i.naturalWidth > 0; }, null, { timeout: 4000 }).catch(() => {});
+const th = await page.evaluate(() => { const i = document.querySelector("[data-share-thumb] img"); return i ? { w: i.naturalWidth, h: i.naturalHeight, src: i.src.slice(0, 5) } : null; });
+check("1a2. the thumbnail is the real 4:5 card, loaded through a blob: URL", !!th && th.src === "blob:" && th.w > 0 && Math.abs(th.w / th.h - 0.8) < 0.02, JSON.stringify(th));
 await page.evaluate(() => document.querySelector("[data-share-image]")?.click());
 await page.waitForFunction(() => window.__shared.length > 0, null, { timeout: 6000 }).catch(() => {});
 const sh = await page.evaluate(() => window.__shared);
