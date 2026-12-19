@@ -1,4 +1,4 @@
-// v178091717157
+// v178091717158
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -3436,18 +3436,33 @@ function _lum(h) {
   return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 }
 function _ratio(a, b) { const x = _lum(a), y = _lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
+// The key carries every palette field the result depends on, so two themes that happen to share a
+// surface and a green cannot hand each other their lifted inks.
+const _isHex6 = h => /^#[0-9a-f]{6}$/i.test(h || "");
 function doneTint(C) {
-  const key = `${C.surface}|${C.green}`;
+  const key = `${C.surface}|${C.green}|${C.sub}|${C.muted}|${C.text}`;
   const hit = _doneTintCache.get(key); if (hit) return hit;
   const pick = (min) => { for (let t = 0.04; t <= 0.9; t += 0.01) { const m = _mixHex(C.surface, C.green, t); if (_ratio(m, C.surface) >= min) return m; } return _mixHex(C.surface, C.green, 0.9); };
   // The tint is a step off the surface, so the row's grey text loses contrast on it. Lift sub/muted
   // toward C.text until each clears 4.5:1 on the tint (they clear it on the surface by design).
   const bg = pick(1.25);
-  const lift = ink => { for (let t = 0; t <= 1; t += 0.02) { const m = _mixHex(ink, C.text, t); if (_ratio(m, bg) >= 4.5) return m; } return C.text; };
-  const sub = /^#[0-9a-f]{6}$/i.test(C.sub || "") ? lift(C.sub) : C.sub;
-  const muted = /^#[0-9a-f]{6}$/i.test(C.muted || "") ? lift(C.muted) : C.muted;
+  const lift = (ink, ground = bg, min = 4.5) => { for (let t = 0; t <= 1; t += 0.02) { const m = _mixHex(ink, C.text, t); if (_ratio(m, ground) >= min) return m; } return C.text; };
+  const sub = _isHex6(C.sub) ? lift(C.sub) : C.sub;
+  const muted = _isHex6(C.muted) ? lift(C.muted) : C.muted;
+  // A chip on a done row (the Wt PR badge, the W/D/F set-type chip) paints its ink on its OWN tinted
+  // fill — the stripe at 0x18 alpha over the done tint — not on the bare tint. The darker done row
+  // pulled the PR gold to ~3.4:1 and the failure chip to ~3.6:1 (audit, Dec 19), so chip inks are
+  // lifted against that composited fill. Unknown (non-hex) inputs pass through unchanged.
+  const chips = new Map();
+  const chip = (ink, stripe = ink) => {
+    if (!_isHex6(ink) || !_isHex6(stripe) || !_isHex6(bg)) return ink;
+    const k = ink + stripe; let v = chips.get(k);
+    // 4.6, not 4.5: the browser composites the 0x18 alpha with its own rounding, measured 4.49 at a 4.50 pick.
+    if (!v) { v = lift(ink, _mixHex(bg, stripe, 0x18 / 255), 4.6); chips.set(k, v); }
+    return v;
+  };
   const themed = new WeakMap();
-  const out = { bg, border: pick(1.8), sub, muted,
+  const out = { bg, border: pick(1.8), sub, muted, chip,
     theme: c => { let t = themed.get(c); if (!t) { t = { ...c, sub, muted }; themed.set(c, t); } return t; } };
   _doneTintCache.set(key, out);
   return out;
@@ -3490,7 +3505,7 @@ function bodyGreys(C) {
 // Exported for src/lazy/Onboarding.jsx, whose body-map picker draws the same silhouette. It is
 // DERIVED from the palette rather than hardcoded (see the note above), so a lazy file that keeps
 // its own copy would be a second answer to "what colour is the body" the moment a theme is added.
-export { bodyGreys, doneTint, THEMES };
+export { bodyGreys, doneTint, setTypeColors, THEMES };
 // ★ A CATEGORY COLOUR MUST NOT LAND ON THE THEME'S OWN ACCENT. The accent is reserved for things
 // you EARNED (PRs, progress, the streak), so a muscle-group bar or a strength level painted in it
 // reads as one of those. The category maps are written once per light/dark, while every theme picks
@@ -6857,10 +6872,11 @@ export function safeMediaSrc(url) {
 // script) and every <img> in the app goes through that gate. Our own SVG, so blob: is safe.
 function ShareCardThumb({ summary, unit }) {
   const [url, setUrl] = useState(null);
-  // The caption and photo drafts live on this same object, so keying on the object would rebuild
-  // the image on every keystroke and blink the thumbnail. Key on everything else.
-  const { captionDraft, photoDraft, ...drawn } = summary || {};
-  const key = JSON.stringify(drawn);
+  // Key on exactly the fields buildWorkoutShareSVG draws. The summary also carries the caption and
+  // photo drafts, the group checkboxes and the whole undo snapshot, none of which are in the image,
+  // so keying on the object rebuilt the SVG on every keystroke and every checkbox tap.
+  const s = summary || {};
+  const key = JSON.stringify([s.dayName, s.volumeRaw, s.duration, s.sets, s.prs, s.wins, s.streakWeeks]);
   useEffect(() => {
     let u = null;
     try {
@@ -8331,7 +8347,10 @@ const SetRow = memo(function SetRow({ set, si, prevIndex, ei, exName, store, uni
     [store.history, exName, set.type, prevIndex, si, unit]
   );
   const setType = SET_TYPES.find(t => t.id === set.type) || SET_TYPES[0];
-  const { stripe: setTypeStripe, ink: setTypeInk } = setTypeColors(setType.id, C);
+  const { stripe: setTypeStripe, ink: setTypeInk0 } = setTypeColors(setType.id, C);
+  // On a done row the chip sits on the tint, so its ink is lifted to keep 4.5:1 there.
+  const setTypeInk = set.done ? doneTint(C0).chip(setTypeInk0, setTypeStripe) : setTypeInk0;
+  const prGoldInk = doneTint(C0).chip(C0.gold);
   // Cap reps at 12 for the estimate — same cap getSetPRTypes() uses for the e1RM PR badge,
   // so the displayed number always matches what's actually being checked against the PR bar.
   const est1RM = set.weight && set.reps ? calc1RM(set.weight, Math.min(parseInt(set.reps) || 0, 12)) : null;
@@ -8402,18 +8421,19 @@ const SetRow = memo(function SetRow({ set, si, prevIndex, ei, exName, store, uni
       {/* Row content */}
       <div
         ref={swipeRef}
+        data-set-row={isDone ? "done" : "open"}
         onTouchStart={onTouchStart}
         onTouchMove={onTouchMove}
         onTouchEnd={onTouchEnd}
         onTouchCancel={onTouchCancel}
         style={{
-          background:isDone?doneTint(C).bg:C.surface,
+          background:isDone?doneTint(C0).bg:C.surface,
           // Explicit per-side borders (no `border` shorthand): React can't reliably diff a
           // shorthand + longhand mix on the same element when either side changes (isDone /
           // set type), and warns "Updating a style property during rerender".
-          borderTop:`1.5px solid ${isDone?doneTint(C).border:C.divider}`,
-          borderRight:`1.5px solid ${isDone?doneTint(C).border:C.divider}`,
-          borderBottom:`1.5px solid ${isDone?doneTint(C).border:C.divider}`,
+          borderTop:`1.5px solid ${isDone?doneTint(C0).border:C.divider}`,
+          borderRight:`1.5px solid ${isDone?doneTint(C0).border:C.divider}`,
+          borderBottom:`1.5px solid ${isDone?doneTint(C0).border:C.divider}`,
           // Colored left stripe for non-normal set types — visually rhythmic across an exercise.
           // Always 4px so changing the type doesn't shift layout; transparent when "normal".
           borderLeft: `4px solid ${setType.id !== "normal" ? setTypeStripe : "transparent"}`,
@@ -8443,7 +8463,7 @@ const SetRow = memo(function SetRow({ set, si, prevIndex, ei, exName, store, uni
               setMenuPos({ top, left: r.left });
               setShowTypeMenu(true);
             }}
-            style={{ padding:"3px 7px", background:`${setTypeStripe}18`, border:`1.5px solid ${setTypeStripe}40`, borderRadius:6, color:setTypeInk, fontSize:10, fontWeight:700, cursor:"pointer", minWidth:32, touchAction:"pan-x pan-y", userSelect:"none", WebkitTapHighlightColor:"transparent" }}>{setType.short}</button>
+            data-set-type-chip style={{ padding:"3px 7px", background:`${setTypeStripe}18`, border:`1.5px solid ${setTypeStripe}40`, borderRadius:6, color:setTypeInk, fontSize:10, fontWeight:700, cursor:"pointer", minWidth:32, touchAction:"pan-x pan-y", userSelect:"none", WebkitTapHighlightColor:"transparent" }}>{setType.short}</button>
         </div>
         {showTypeMenu && menuPos && createPortal(
           <>
@@ -8618,8 +8638,8 @@ const SetRow = memo(function SetRow({ set, si, prevIndex, ei, exName, store, uni
             <button onClick={() => { onUpdate({weight:prev.w,reps:prev.r}); haptic("tap"); }} style={{ background:`${C.accent}15`, border:`1px solid ${C.accent}30`, color:C.accentInk, borderRadius:6, padding:"2px 8px", fontSize:10, fontWeight:600, cursor:"pointer", fontFamily:F }}>Use last</button>
           )}
           {isDone && set.prTypes?.length > 0 && (
-            <div style={{ display:"flex", alignItems:"center", gap:3, fontSize:10, color:C.gold, fontWeight:700, fontFamily:MONO, background:`${C.gold}18`, border:`1px solid ${C.gold}40`, padding:"2px 7px", borderRadius:5 }}>
-              <Icon name="trophy" size={10} color={C.gold} strokeWidth={2.4}/>
+            <div data-done-pr-chip style={{ display:"flex", alignItems:"center", gap:3, fontSize:10, color:prGoldInk, fontWeight:700, fontFamily:MONO, background:`${C.gold}18`, border:`1px solid ${C.gold}40`, padding:"2px 7px", borderRadius:5 }}>
+              <Icon name="trophy" size={10} color={prGoldInk} strokeWidth={2.4}/>
               {set.prTypes.map(t => PR_TYPE_LABEL_SHORT[t]).join("+")} PR
             </div>
           )}

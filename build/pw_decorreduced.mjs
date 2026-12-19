@@ -61,6 +61,10 @@ for (const th of themes) {
   check(`${th}: the decor layer rendered`, r.roots > 0, JSON.stringify(r));
   check(`${th}: nothing in the decor is moving under Reduce Motion`, r.total > 0 && r.running === 0, JSON.stringify(r));
   check(`${th}: ornaments are still on screen, frozen`, r.visible >= 3, JSON.stringify(r));
+  // Quadball's balls are placed on the on-screen, fully opaque stretch of their keyframes under
+  // Reduce Motion, so ALL of them must be visible, not just most (a floor of 3 only caught the
+  // original bug by luck).
+  if (th === "quadball") check(`quadball: every ball is on screen, frozen`, r.visible >= r.total && r.total >= 5, JSON.stringify(r));
   await ctx.close();
 }
 {
