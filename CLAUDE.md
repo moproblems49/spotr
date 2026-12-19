@@ -6533,7 +6533,7 @@ on Arctic/Halloween rather than tuned to them.
   matched (Mo, from his phone). `doneTint(C)` derives it per palette: the smallest mix of surface
   toward green that clears 1.25:1 luminance (border 1.8:1), plus `sub`/`muted` inks lifted to
   4.5:1 on that tint, because a darker tint pulled the row's small grey labels to 3.85:1 on light.
-  SetRow re-themes `C` when the set is done. Brightness, not hue, is the lever that works on any
+  SetRow re-themes `C` when the set is done. **Audit (Dec 19): the darker tint pulled the done-row CHIPS under AA** (Wt PR gold 3.4:1 on light, W/D/F tags 3.5-4.4 on most themes), because a chip paints on its own `stripe@0x18` fill, not the bare tint. `doneTint(C).chip(ink, stripe)` lifts chip inks against that composited fill (target 4.6, since the browser's alpha rounding read 4.49 at a 4.50 pick). Guard: `pw_donerow` measures the RENDERED row and chips on six themes (red-proofed at 25 failures, matching the audit's numbers); `sim_donetint` alone could not see it. Brightness, not hue, is the lever that works on any
   canvas. Guard: `sim_donetint` sweeps every registered theme (red-proofed: old wash fails 20).
 - **The finish screen sliced "BEAT LAST TIME" to 4** with no "+N more" (Muse). It lists every
   improved lift now; the card height is content-driven. Guard: `pw_finishwins` (6 lifts; red-proofed
