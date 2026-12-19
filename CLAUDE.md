@@ -4385,6 +4385,24 @@ height, because each row is `alignItems:center` against a 40px icon chip that do
 two-line text block — so label length is free here and row COUNT is not.
 
 **PARKED IDEAS (not scheduled — raise them when the moment fits):**
+- **TO-DO LATER, from Muse's growth list (Mo, Dec 19 2026).** Ranked by what would move first-session
+  activation (4 of 5 organic signups never logged a workout), which is the number that matters now:
+  1. **The rating prompt has NEVER fired.** App.jsx looks for `Cap.Plugins.InAppReview || RateApp` and
+     no review plugin is installed. Mac day: install one (e.g. `@capacitor-community/in-app-review`),
+     then ask after a PR workout from the 3rd workout on, never on the first session.
+  2. **Group join code.** Groups have no invite link or code, so a group can only grow by the creator
+     adding people they already follow. A typed code (the share-code pattern, 8 chars, rate-limited
+     redeem RPC) works on every installed build. A new `/g/` universal link does NOT reach installed
+     builds until a new App Store build, because iOS caches the AASA at install.
+  3. **Group search** on Discover (groups are private today, so this needs a public-group flag first).
+  4. **Sign in with Apple** — required before any social login ships (Mac day; capability is ticked).
+  5. **Apple Watch app / Live Activity rest timer** — native, Mac day, large.
+  6. **Multi-week programs** (week 1..N with progression baked in) — real schema work.
+  7. **More prominent "Share as image" on the finish screen** — preview approved-or-not pending:
+     a card with a live thumbnail of the actual image, "Share to your story", and a round share
+     button. If built, the thumbnail's `data:image/svg+xml` src must go through a gate `sim_mediasrc`
+     accepts (safeMediaSrc rejects svg data URIs on purpose), and `pw_finishcard`'s footer limits
+     still apply (it sits in the scroller, so they do).
 - **The password screens — PARTLY SHIPPED Dec 14 2026 (from a design video Mo saw).** `PasswordField`
   (App.jsx, beside `NewPasswordScreen`, imported by AuthScreen) is now the ONE password box: a
   show/hide eye on all three fields (sign-in, sign-up, both new-password fields) and, on sign-up and
