@@ -1,4 +1,4 @@
-// v178091717155
+// v178091717156
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -17859,9 +17859,18 @@ function ProfileScreen({ userId, store, setStore, onOpenCoach, currentUserId, on
                   </div>
                   <div style={{ fontSize:13, color:C.sub, lineHeight:1.5 }}>
                     {ss.reason === "no_bodyweight"
-                      ? "Log your bodyweight in Body tracking to unlock your strength score."
+                      ? "Log your bodyweight to unlock your strength score."
                       : "Log a few main lifts (squat, bench, deadlift, overhead press) to see your strength score."}
                   </div>
+                  {/* The locked card named a screen and offered no way to it (Muse, Dec 18: "a locked
+                      feature with no keyhole reads as broken"). The button opens Body tracking
+                      directly. Only on your own profile: another person's bodyweight is not yours to log. */}
+                  {ss.reason === "no_bodyweight" && isMe && (
+                    <button data-strength-unlock onClick={() => { setShowBody(true); haptic("tap"); }} className="seshd-hit-y" style={{
+                      marginTop:12, padding:"9px 14px", background:C.primary, color:C.onPrimary,
+                      border:"none", borderRadius:10, fontSize:13, fontWeight:700, cursor:"pointer", fontFamily:F,
+                    }}>Log bodyweight</button>
+                  )}
                 </div>
               );
             }

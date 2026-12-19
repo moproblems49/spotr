@@ -154,7 +154,29 @@ check('[body battery] says "Est. start" not "Woke at" with no health data', /Est
 // derived from a bodyweight that was never logged.
 const prof = await body();
 check("[strength score] gated on bodyweight, no invented number",
-  /Log your bodyweight in Body tracking/.test(prof) && !/STRENGTH SCORE[\s\S]{0,60}\b\d{2,}\b/.test(prof));
+  /Log your bodyweight to unlock your strength score/.test(prof) && !/STRENGTH SCORE[\s\S]{0,60}\b\d{2,}\b/.test(prof));
+
+// 5b — the locked card must offer a way IN, not just name a screen (Muse, Dec 18). Tapping it
+// has to actually open Body tracking: a button that renders and does nothing is the same dead end.
+const unlock = await page.evaluate(() => {
+  const b = document.querySelector("[data-strength-unlock]");
+  if (!b) return null;
+  b.scrollIntoView({ block:"center" });
+  return b.textContent.trim();
+});
+check("[strength score] locked card has a Log bodyweight button", unlock === "Log bodyweight", String(unlock));
+if (unlock) {
+  await page.evaluate(() => document.querySelector("[data-strength-unlock]").click());
+  await page.waitForTimeout(1500);
+  const opened = await page.evaluate(() => {
+    const back = [...document.querySelectorAll('[aria-label="Back"]')].find(x => x.offsetParent);
+    if (!back) return false;
+    const r = back.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    return !!hit && (back === hit || back.contains(hit)) && /Body/.test(document.body.innerText);
+  });
+  check("[strength score] tapping it opens Body tracking (its Back is painted on top)", opened);
+}
 
 check("no uncaught errors anywhere on the fresh-account walk", errs.length === 0, errs.join(" ;; "));
 await browser.close();
