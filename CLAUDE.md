@@ -5895,7 +5895,7 @@ through the NumberPad -> tick done -> Finish -> "Finish workout?" confirm -> sum
 **`seshd_v1.history` gains the session**, so a guest's workout genuinely persists locally. Zero page
 errors, zero junk values on any screen. The plate maths ("PER SIDE (45 lbs bar) 1x45"), e1RM 171 and
 the 1,080 lbs volume were all correct on the way through.
-**★ THE ONE FINDING: AFTER TICKING A SET THE REST TIMER OPENS FULL-SCREEN AND COVERS `Finish`.**
+**★ RESOLVED Dec 9 2026: every set now opens the rest timer MINIMIZED (a `minimized: true` stamp where the timer starts), so the finding below is history. Check the code before quoting it.** **★ THE ONE FINDING: AFTER TICKING A SET THE REST TIMER OPENS FULL-SCREEN AND COVERS `Finish`.**
 Hit-tested, not eyeballed: with the timer up, `elementFromPoint` at the centre of the Finish button
 returns the timer overlay, `blocked: true`. Tapping its **Minimize** control clears it
 (`blocked: false`) and Finish then works normally. So it is friction, not breakage — but the shape
@@ -6535,6 +6535,7 @@ on Arctic/Halloween rather than tuned to them.
   4.5:1 on that tint, because a darker tint pulled the row's small grey labels to 3.85:1 on light.
   SetRow re-themes `C` when the set is done. **Audit (Dec 19): the darker tint pulled the done-row CHIPS under AA** (Wt PR gold 3.4:1 on light, W/D/F tags 3.5-4.4 on most themes), because a chip paints on its own `stripe@0x18` fill, not the bare tint. `doneTint(C).chip(ink, stripe)` lifts chip inks against that composited fill (target 4.6, since the browser's alpha rounding read 4.49 at a 4.50 pick). Guard: `pw_donerow` measures the RENDERED row and chips on six themes (red-proofed at 25 failures, matching the audit's numbers); `sim_donetint` alone could not see it. Brightness, not hue, is the lever that works on any
   canvas. Guard: `sim_donetint` sweeps every registered theme (red-proofed: old wash fails 20).
+- **The Explore PR badge was gold text on a see-through black chip** (Mo, Dec 19, Summer): built for photo tiles, it went grey on a light card and hid the gold at ~1:1. It is a SOLID `C.gold` fill now with ink picked by contrast (`inkOnFill`, DiscoverScreen). Guard: `pw_explorepr` renders it on every theme (red-proofed: the old chip fails on all of them).
 - **The finish screen sliced "BEAT LAST TIME" to 4** with no "+N more" (Muse). It lists every
   improved lift now; the card height is content-driven. Guard: `pw_finishwins` (6 lifts; red-proofed
   at "listed 4"). The SHARE IMAGE still shows the top 3, deliberately: it is a highlight in fixed space.

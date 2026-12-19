@@ -573,6 +573,21 @@ export default function DiscoverScreen({ store, setStore, currentUserId, onUserC
 const EXPLORE_LIMIT = 9;          // the strip on Discover: three rows of three
 const EXPLORE_PAGE = 30;          // rows fetched per page by the full feed
 // The feed renders real PostCards, so it needs the full comment rows (text, likes), not just ids.
+// ★ THE EXPLORE PR BADGE WAS GOLD TEXT ON A SEE-THROUGH BLACK CHIP (Mo, Dec 19, Summer theme).
+// The chip was made for photo tiles; on a light theme's plain card it composites to mid grey and
+// the light themes' deep gold sat on it at ~1:1. A SOLID gold fill reads on a photo and on every
+// card, and the ink is picked by contrast against that fill rather than by theme, because gold is
+// light on the dark themes and dark on the light ones. Guard: pw_explorepr (every theme).
+function _lumHex(h) {
+  const c = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+}
+function inkOnFill(hex) {
+  if (!/^#[0-9a-f]{6}$/i.test(hex || "")) return "#ffffff";
+  const L = _lumHex(hex);
+  return (1.05 / (L + 0.05)) >= ((L + 0.05) / 0.0632) ? "#ffffff" : "#111111"; // #111 lum ≈ 0.0132
+}
+
 const EXPLORE_SELECT = "select=id,user_id,type,caption,image_url,workout,is_pr,unit,created_at,kudos(user_id,created_at),comments(id,user_id,text,likes,likes_at,created_at)";
 // ONE definition of "may this post appear in Explore", shared by the strip and the full feed so the
 // two can never disagree about who belongs there.
@@ -692,8 +707,8 @@ function ExploreSection({ store, currentUserId, following, token, C, unit, onSee
                 </div>
               )}
               {pr && (
-                <span style={{ position:"absolute", top:6, right:6, display:"flex", alignItems:"center", gap:2, padding:"2px 5px", borderRadius:6,
-                  background:"rgba(0,0,0,0.55)", color:C.gold, fontSize:10, fontWeight:800 }}>
+                <span data-explore-pr style={{ position:"absolute", top:6, right:6, display:"flex", alignItems:"center", gap:2, padding:"2px 5px", borderRadius:6,
+                  background:C.gold, color:inkOnFill(C.gold), fontSize:10, fontWeight:800 }}>
                   <Icon name="trophy" size={10}/>PR
                 </span>
               )}
