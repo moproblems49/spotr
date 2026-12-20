@@ -67,24 +67,9 @@ await sheetCase("Settings",
   () => page.evaluate(() => { const b=[...document.querySelectorAll("button")].find(x=>(x.textContent||"").trim()==="Done"); b && b.click(); }),
   "Appearance|Account|Units");
 
-// Templates lives on the Workout tab; create-group on Discover. Both are boolean-gated sheets
-// migrated to <Sheet>, so both must travel out and then genuinely disappear.
-await page.getByLabel("Home").first().click().catch(() => {});
-await page.waitForTimeout(600);
-await page.getByLabel("Discover").first().click().catch(() => {});
-await page.waitForTimeout(900);
-// STEP INTO GroupsScreen FIRST. The create-group sheet lives there, not on Discover, and the
-// entry point's button has NO clean label — its textContent is the card's two lines run together,
-// "GroupsPrivate crews". An earlier draft matched /^groups$/ and /new group/ against the Discover
-// screen, clicked nothing, and reported "Create group: opens" as a FAIL — the locator was the bug,
-// not the sheet. Match the card by prefix, then look for the create control inside.
-await page.evaluate(() => { const b=[...document.querySelectorAll("button")].find(x=>/^groups/i.test((x.textContent||"").trim())); b && b.click(); });
-await page.waitForTimeout(1000);
-await sheetCase("Create group",
-  () => page.evaluate(() => { const b=[...document.querySelectorAll("button")].find(x=>/new group|\+ *group|create group|^\+$/i.test((x.textContent||"").trim())); b && b.click(); }),
-  () => page.evaluate(() => { const b=[...document.querySelectorAll("button")].find(x=>/^cancel$/i.test((x.textContent||"").trim())); b && b.click(); }),
-  "New Group");
-
+// The create-group SHEET was retired on Dec 20 2026: groups are chats in Messages and "New group"
+// is a screen there (pw_groupchat covers it). The Sheet travel/close behaviour this case policed is
+// still exercised by Settings above and Templates below, which go through the same <Sheet>.
 // Templates: the Workout tab's entry point is "Browse templates" (only shown while the user has no
 // program — this fixture deliberately seeds `programs: []` so it is reachable). The sheet's own
 // header says "Starter Templates", and it closes on its "Cancel" text button.

@@ -10,9 +10,9 @@
 //                           `uid()` id. Not just a broken group: that id is spliced into the
 //                           unread-dot query's `in.()` on a uuid column, so one failed create
 //                           22P02'd the whole query and killed the dot for EVERY group.
-//   3.   updateGroupMembers — `enforce_group_creator_manages` refuses a non-creator's membership
-//                           rewrite, and a bare fetch RESOLVES on 4xx, so the change appeared to
-//                           stick and vanished on the next foreground.
+//   3.   leaving a group  — a refused leave must leave you IN the group locally and say so.
+//                           (Dec 20 2026: groups are chats in Messages now, and leaving goes
+//                           through the leave_group RPC; sections 1-3 and 6 drive that flow.)
 //   4.   the _silent program save — a rest tweak / day reorder / added exercise fired one PATCH
 //                           and gave up, so offline or a dead token lost the edit entirely.
 //
@@ -75,6 +75,15 @@ async function makePage({ groupsRefused = true, groupsOffline = false, programsR
   await page.route("**/rest/v1/**", r => {
     const req = r.request(), u = req.url(), m = req.method();
     const J = b => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(b) });
+    if (/\/rpc\/leave_group/.test(u)) {
+      attempted.groupPatch++;
+      if (groupsOffline) return r.abort("failed");
+      if (groupsRefused) return r.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ code: "42501", message: "refused" }) });
+      return J("left");
+    }
+    // New group offers only people I follow, so the fixture follows PAL.
+    if (/\/rest\/v1\/follows/.test(u) && m === "GET") return J([{ follower_id: ME, following_id: PAL, status: "accepted" }]);
+    if (/public_profiles/.test(u)) return J([{ id: ME, username: "momo", name: "Mo" }, { id: PAL, username: "pally", name: "Pally" }]);
     if (/\/rest\/v1\/groups/.test(u) && (m === "POST" || m === "PATCH")) {
       if (m === "PATCH") attempted.groupPatch++; else attempted.groupPost++;
       // A DROPPED CONNECTION IS NOT A REFUSAL, and the message must not claim it is.
@@ -122,16 +131,33 @@ async function waitForToast(page, re, ms = 3500) {
   return { hit: false, text: seen.slice(0, 200) };
 }
 
-// Reach Discover → Groups and open the create sheet.
+// Reach Messages → New message → New group, and pick the one person I follow.
 async function openCreateSheet(page) {
-  await page.locator('[aria-label="Discover"], [aria-label="discover"]').first().click({ force: true });
-  await page.waitForTimeout(500);
-  const groupsTile = page.getByText(/^Groups$/).first();
-  if (await groupsTile.count()) { await groupsTile.click({ force: true }); await page.waitForTimeout(500); }
-  const btn = page.getByRole("button", { name: /^Create Group$/ }).first();
-  if (!(await btn.count())) return false;
-  await btn.click({ force: true });
+  await page.locator('[aria-label="Messages"]').first().click({ force: true });
+  await page.waitForTimeout(700);
+  await page.locator('button[aria-label="New message"]').click({ force: true });
+  await page.waitForTimeout(300);
+  const row = page.locator("[data-new-group-row]");
+  if (!(await row.count())) return false;
+  await row.click({ force: true });
   await page.waitForTimeout(400);
+  const person = page.locator('[data-new-group] [data-person="pally"]');
+  if (!(await person.count())) return false;
+  await person.click({ force: true });
+  return true;
+}
+// Reach Messages → the group → its info sheet.
+async function openGroupInfo(page, name) {
+  await page.locator('[aria-label="Messages"]').first().click({ force: true });
+  await page.waitForTimeout(800);
+  const row = page.locator("[data-group-thread]", { hasText: name }).first();
+  if (!(await row.count())) return false;
+  await row.click({ force: true });
+  await page.waitForTimeout(900);
+  const head = page.locator("[data-group-header]");
+  if (!(await head.count())) return false;
+  await head.click({ force: true });
+  await page.waitForTimeout(600);
   return true;
 }
 
@@ -139,10 +165,10 @@ async function openCreateSheet(page) {
 {
   const page = await makePage({ groupsRefused: true });
   const opened = await openCreateSheet(page);
-  check("1a. the create-group sheet opens", opened, "could not reach Discover → Groups → Create Group");
+  check("1a. the new-group screen opens", opened, "could not reach Messages → New message → New group");
   if (opened) {
-    await page.locator('input').first().fill("Test Crew");
-    await page.getByRole("button", { name: /^Create$/ }).first().click({ force: true });
+    await page.locator('[data-new-group] input[aria-label="Group name"]').fill("Test Crew");
+    await page.locator("[data-create-group]").click({ force: true });
     const toastSeen = await waitForToast(page, /Couldn't create the group/i);
     const st = await storeOf(page);
     const groups = st.groups || [];
@@ -160,10 +186,10 @@ async function openCreateSheet(page) {
 {
   const page = await makePage({ groupsRefused: false });
   const opened = await openCreateSheet(page);
-  check("2a. [control] the create-group sheet opens", opened);
+  check("2a. [control] the new-group screen opens", opened);
   if (opened) {
-    await page.locator('input').first().fill("Test Crew");
-    await page.getByRole("button", { name: /^Create$/ }).first().click({ force: true });
+    await page.locator('[data-new-group] input[aria-label="Group name"]').fill("Test Crew");
+    await page.locator("[data-create-group]").click({ force: true });
     await page.waitForTimeout(900);
     const st = await storeOf(page);
     const groups = st.groups || [];
@@ -181,23 +207,12 @@ async function openCreateSheet(page) {
 {
   const page = await makePage({ groupsRefused: true,
     groups: [{ id: GID, name: "Seshd Crew", description: "", createdBy: PAL, members: [PAL, ME], member_ids: [PAL, ME] }] });
-  await page.locator('[aria-label="Discover"], [aria-label="discover"]').first().click({ force: true });
-  await page.waitForTimeout(500);
-  const groupsTile = page.getByText(/^Groups$/).first();
-  if (await groupsTile.count()) { await groupsTile.click({ force: true }); await page.waitForTimeout(500); }
-  const card = page.getByText(/^Seshd Crew$/).first();
-  const reachable = await card.count() > 0;
-  check("3a. the seeded group is on screen", reachable);
+  const reachable = await openGroupInfo(page, "Seshd Crew");
+  check("3a. the seeded group's info sheet is reachable from Messages", reachable);
   if (reachable) {
-    await card.click({ force: true });
-    await page.waitForTimeout(900);
-    // Leave Group lives under GroupDetail's own "Members" tab, not on the feed it opens on.
-    const membersTab = page.getByRole("button", { name: /^Members$/ }).first();
-    check("3b0. the group's Members tab is reachable", await membersTab.count() > 0);
-    if (await membersTab.count()) { await membersTab.click({ force: true }); await page.waitForTimeout(400); }
-    const leave = page.getByText(/Leave Group/i).first();
+    const leave = page.locator("[data-leave-group]").first();
     const hasLeave = await leave.count() > 0;
-    check("3b. the Leave Group control is reachable", hasLeave);
+    check("3b. the Leave group control is reachable", hasLeave);
     if (hasLeave) {
       attempted.groupPatch = 0;
       await leave.click({ force: true });
@@ -210,18 +225,17 @@ async function openCreateSheet(page) {
       const hasConfirm = await confirm.count() > 0;
       check("3b1. the leave confirmation sheet appears", hasConfirm);
       if (hasConfirm) await confirm.click({ force: true });
-      const toastSeen = await waitForToast(page, /creator can change who's in it|Couldn't update the group/i);
+      const toastSeen = await waitForToast(page, /Couldn't leave/i);
       // PROOF THE FLOW ACTUALLY RAN. Without this, 3c passes on a build where the button does
       // nothing at all — the same vacuous shape the rest of this battery has been bitten by.
       check("3b2. the leave actually attempted a server write", attempted.groupPatch > 0,
-        `PATCH /groups attempts = ${attempted.groupPatch}`);
+        `leave attempts = ${attempted.groupPatch}`);
       const st = await storeOf(page);
       const g = (st.groups || []).find(x => x.id === GID);
       const members = g ? (g.members || g.member_ids || []) : [];
       check("3c. a refused leave does NOT drop the member locally", members.includes(ME),
         `members = ${JSON.stringify(members)}`);
-      // A 403 IS the refusal, so this branch may name the creator rule.
-      check("3d. a refused change names the creator rule", /creator can change who's in it/i.test(toastSeen.text), toastSeen.text);
+      check("3d. the user is told the leave failed", toastSeen.hit, toastSeen.text);
     }
   }
   await page.close();
@@ -346,17 +360,8 @@ async function openCreateSheet(page) {
 {
   const page = await makePage({ groupsRefused: true, groupsOffline: true,
     groups: [{ id: GID, name: "Seshd Crew", description: "", createdBy: PAL, members: [PAL, ME], member_ids: [PAL, ME] }] });
-  await page.locator('[aria-label="Discover"], [aria-label="discover"]').first().click({ force: true });
-  await page.waitForTimeout(500);
-  const gt = page.getByText(/^Groups$/).first();
-  if (await gt.count()) { await gt.click({ force: true }); await page.waitForTimeout(500); }
-  const card = page.getByText(/^Seshd Crew$/).first();
-  if (await card.count()) {
-    await card.click({ force: true });
-    await page.waitForTimeout(900);
-    const mt = page.getByRole("button", { name: /^Members$/ }).first();
-    if (await mt.count()) { await mt.click({ force: true }); await page.waitForTimeout(400); }
-    const leave = page.getByText(/Leave Group/i).first();
+  if (await openGroupInfo(page, "Seshd Crew")) {
+    const leave = page.locator("[data-leave-group]").first();
     if (await leave.count()) {
       await leave.click({ force: true });
       await page.waitForTimeout(500);
@@ -364,9 +369,9 @@ async function openCreateSheet(page) {
       const hasConfirm = await confirm.count() > 0;
       check("6a. the leave confirmation sheet appears", hasConfirm);
       if (hasConfirm) await confirm.click({ force: true });
-      const t = await waitForToast(page, /creator can change who's in it|Couldn't update the group/i);
+      const t = await waitForToast(page, /Couldn't leave|creator/i);
       check("6b. a DROPPED CONNECTION is reported as a connection problem, not a refusal",
-        /Couldn't update the group/i.test(t.text) && !/creator can change/i.test(t.text), t.text);
+        /check connection/i.test(t.text) && !/creator/i.test(t.text), t.text);
     }
   }
   await page.close();

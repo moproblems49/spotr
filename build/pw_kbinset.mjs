@@ -67,7 +67,6 @@ const FLOOR = {
   "src/App.jsx": 11,
   "src/lazy/BodyTrackingScreen.jsx": 1,
   "src/lazy/EditHistoryModal.jsx": 1,
-  "src/lazy/GroupDetail.jsx": 1,
   "src/lazy/Onboarding.jsx": 1,
 };
 const short = [];

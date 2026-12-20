@@ -1,4 +1,4 @@
-// v178091717159
+// v178091717161
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -19653,6 +19653,8 @@ function AICoachSheet({ open, store, setStore, unit, C, onClose, reviewStatus, o
 // fetched once regardless of which is requested first.
 const MessagesScreen = lazy(() => import("./lazy/MessagesScreen.jsx").then(m => ({ default: m.MessagesScreen })));
 const ChatView = lazy(() => import("./lazy/MessagesScreen.jsx").then(m => ({ default: m.ChatView })));
+// A group chat (Dec 20 2026): groups moved out of Discover into Messages and became chats.
+const GroupChatView = lazy(() => import("./lazy/GroupChat.jsx").then(m => ({ default: m.GroupChatView })));
 
 // iOS-style interactive edge-swipe-back: arm within 32px of the left edge, the screen then
 // FOLLOWS the finger (the old version just teleported back after 70px with zero feedback),
@@ -20004,15 +20006,17 @@ function AppInner() {
   // paint over it is dismissed first. Use them instead of the raw setters for any NEW entry point.
   // `presentChat` deliberately keeps the profile: a chat opened with Message sits at z65 over the
   // profile's z60, so Back returns you to the profile you came from.
-  const presentChat = useCallback((uid_) => { setPostView(null); setChatPeerId(uid_); }, []);
-  const presentProfile = useCallback((uid_) => { setPostView(null); setChatPeerId(null); setProfileUserId(uid_); }, []);
+  const presentChat = useCallback((uid_) => { setPostView(null); setChatGroupId(null); setChatPeerId(uid_); }, []);
+  // A group chat sits in the same z65 slot as a DM, so opening one closes the other.
+  const presentGroupChat = useCallback((gid) => { setPostView(null); setChatPeerId(null); setChatGroupId(gid); }, []);
+  const presentProfile = useCallback((uid_) => { setPostView(null); setChatPeerId(null); setChatGroupId(null); setProfileUserId(uid_); }, []);
   // ★ AND THE MIRROR CASE, WHICH THE FIRST PASS MISSED: anything that presents something BELOW
   // these in the stack must dismiss them first, or it changes a screen the user cannot see.
   // Activity is z40 and a tab is z0 — both under profile/chat/post — so a kudos or comment push
   // tapped while any of those is open used to open Activity INVISIBLY, a streak push switched the
   // tab underneath, and tapping Import on a shared post opened in an overlay sent you to a
   // tracker tab you could not see. Same class as the invisible chat, from the other direction.
-  const dismissOverlays = useCallback(() => { setPostView(null); setChatPeerId(null); setProfileUserId(null); }, []);
+  const dismissOverlays = useCallback(() => { setPostView(null); setChatPeerId(null); setChatGroupId(null); setProfileUserId(null); }, []);
   const presentActivity = useCallback(() => { dismissOverlays(); setShowActivity(true); }, [dismissOverlays]);
   // loadFeed runs outside this state's closure, so it reads the open post's id from a ref.
   const openPostIdRef = useRef(null);
@@ -20197,6 +20201,10 @@ function AppInner() {
               case "dm":
                 if (data.senderId) presentChat(data.senderId);
                 break;
+              case "group":
+                // Open Messages underneath, so Back from the group lands on the inbox.
+                if (data.groupId && POST_ID_RE.test(String(data.groupId))) { setShowMessages(true); presentGroupChat(String(data.groupId)); }
+                break;
               case "follows":
                 if (data.followerId) presentProfile(data.followerId);
                 break;
@@ -20307,6 +20315,7 @@ function AppInner() {
   }, [store.theme]);
   const [showMessages, setShowMessages] = useState(false);
   const [chatPeerId, setChatPeerId] = useState(null);
+  const [chatGroupId, setChatGroupId] = useState(null);
   const [msgUnread, setMsgUnread] = useState(0);
   // Native: refresh the HealthKit recovery snapshot + today's activity on open and on
   // returning to the foreground, so readiness and the body battery stay current
@@ -20418,9 +20427,16 @@ function AppInner() {
     if (!tok) return;
     try {
       const rows = await sb.query(`messages?recipient_id=eq.${currentUserId}&read_at=is.null&select=id,sender_id&limit=100`, {}, tok);
+      let groupUnread = 0;
+      // Group chats count toward the same badge, except muted ones (Instagram: a muted chat
+      // still shows unread in the inbox but doesn't ring the badge). Best-effort.
+      try {
+        const gr = await sb.rpc("group_inbox", {}, tok);
+        if (Array.isArray(gr)) groupUnread = gr.filter(r => !r.muted).reduce((a, r) => a + (r.unread || 0), 0);
+      } catch (e) {}
       if (Array.isArray(rows)) {
         const blocked = store.blockedUsers || [];
-        setMsgUnread(rows.filter(r => !blocked.includes(r.sender_id)).length);
+        setMsgUnread(rows.filter(r => !blocked.includes(r.sender_id)).length + groupUnread);
       }
     } catch (e) { /* table may not exist yet — badge just stays at 0 */ }
   }, [isGuest, currentUserId, store.blockedUsers]);
@@ -24326,6 +24342,7 @@ function AppInner() {
         {which === "discover" && (
           <Suspense fallback={null}>
             <DiscoverScreen store={store} setStore={setStore} currentUserId={currentUserId} onUserClick={setProfileUserId} setTab={setTab} C={C} token={token} onFollow={handleFollow} onRefresh={handleRefresh}
+              onOpenGroups={() => { dismissOverlays(); setShowMessages(true); }}
               postHandlers={{ onKudos: handleKudos, onComment: handleComment, onEditComment: handleEditComment, onDeleteComment: handleDeleteComment, onLikeComment: handleLikeComment }}/>
           </Suspense>
         )}
@@ -24701,10 +24718,11 @@ function AppInner() {
           <EdgeSwipeBack onBack={() => { setShowMessages(false); refreshMsgUnread(); }}
             style={{ background:C.bg, height:"100%", display:"flex", flexDirection:"column", color:C.text, fontFamily:F }}>
             <Suspense fallback={null}>
-              <MessagesScreen store={store} currentUserId={currentUserId} token={tokenRef.current} C={C}
-                paused={!!chatPeerId}
+              <MessagesScreen store={store} setStore={setStore} currentUserId={currentUserId} token={tokenRef.current} C={C}
+                paused={!!chatPeerId || !!chatGroupId}
                 onBack={() => { setShowMessages(false); refreshMsgUnread(); }}
-                onOpenChat={presentChat}/>
+                onOpenChat={presentChat}
+                onOpenGroup={presentGroupChat}/>
             </Suspense>
           </EdgeSwipeBack>
         </div>
@@ -24739,6 +24757,18 @@ function AppInner() {
             <Suspense fallback={null}>
               <ChatView peerId={chatPeerId} store={store} currentUserId={currentUserId} token={tokenRef.current} C={C}
                 onBack={() => { setChatPeerId(null); refreshMsgUnread(); }} onRead={refreshMsgUnread}/>
+            </Suspense>
+          </EdgeSwipeBack>
+        </div>
+      )}
+
+      {chatGroupId && (
+        <div data-no-tab-swipe className="seshd-push-in" style={{ position:"absolute", inset:0, zIndex:65 }}>
+          <EdgeSwipeBack onBack={() => { setChatGroupId(null); refreshMsgUnread(); }}
+            style={{ background:C.bg, height:"100%", maxWidth:480, margin:"0 auto", fontFamily:F, display:"flex", flexDirection:"column", color:C.text }}>
+            <Suspense fallback={null}>
+              <GroupChatView groupId={chatGroupId} store={store} setStore={setStore} currentUserId={currentUserId} token={tokenRef.current} C={C}
+                onBack={() => { setChatGroupId(null); refreshMsgUnread(); }} onRead={refreshMsgUnread} onOpenProfile={presentProfile}/>
             </Suspense>
           </EdgeSwipeBack>
         </div>

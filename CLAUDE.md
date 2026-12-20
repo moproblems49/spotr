@@ -3463,6 +3463,81 @@ reviewer-visible path, and touching `updated_at` re-opens the 57-PRs class.
   worked example of a reasoned-not-observed fix that turned out right — and of why `pw_reorder`
   now asserts the computed `touch-action` PROPERTY rather than trying to drive the gesture.
 
+## ★★ GROUPS ARE CHATS IN MESSAGES (Dec 20 2026) — Instagram/Snapchat-style group chats
+Mo: "it should work how Instagram or Snapchat groups work ... move that tab into the messaging
+tab", then: "anyone can add people, but only people that are friends. It should have everything."
+- **The rows are still `group_posts`.** That table already had text, private photos, workout cards
+  and a reactions map, so no history moved and the finish sheet's "Groups only" share and
+  SharePostHost's group send keep working untouched. `src/lazy/GroupChat.jsx` is the chat
+  (`GroupChatView`), its info sheet, the people picker and `NewGroupView`. `GroupDetail.jsx` and
+  Discover's `GroupsScreen` are DELETED; the Discover "Groups" tile is now a shortcut that opens
+  Messages (`onOpenGroups`), kept so the seasonal `groups` mark slot still has a home.
+- **"Friends" = people you FOLLOW (accepted), not blocked.** That rule lives in the DATABASE, not the
+  client: `enforce_group_creator_manages` (any member may add people THEY follow and rename; only
+  the creator removes others) and a new `enforce_group_insert` trigger (same check at create).
+  Role-sim verified in rolled-back transactions: unfollowed add refused, followed add allowed,
+  non-creator removing someone refused, rename allowed, create-with-unfollowed refused.
+- **Leaving goes through `leave_group(p_group)` (SECURITY DEFINER).** A leaving creator hands the
+  group to the longest-standing live member, and after that handover the leaver passes neither half
+  of the UPDATE policy's WITH CHECK — a plain PATCH would fail. It also needs definer rights to see
+  other members' `profiles` rows (owner-only under RLS) for the heir lookup; run as the caller, the
+  heir came back NULL and the handover silently did nothing (caught by the role-sim, not by reading).
+  Returns `last_member` when nobody else is left; the client then offers Delete group (photos
+  first, then the row — the creator branch of the storage policy reads `groups.created_by`).
+- **Reactions go through `react_group_post` (atomic).** The old client PATCHed the whole reactions
+  map, so two people reacting at once overwrote each other, and any member could rewrite anyone's
+  reaction. The edit trigger now refuses a reactions change that touches anyone's key but your
+  own — which means a pre-Dec-20 bundle's whole-map PATCH fails when someone else reacted since it
+  loaded. Accepted: OTA moves everyone within two launches.
+- **`group_member_state` (group_id, user_id, last_read_at, muted)**, owner-only RLS. Existing members
+  were seeded "read up to now" so the switch did not light up old history. `group_inbox()` (invoker)
+  feeds the Messages list: last message, unread (others' posts after last_read_at, 24h for a member
+  with no row), muted. `group_read_state(p_group)` (definer) gives "Seen by" WITHOUT exposing who
+  muted. The top-bar Messages badge adds group unread except muted groups.
+- **Replies:** `group_posts.reply_to` (FK, on delete set null). Added to the author-edit trigger's
+  content tuple so a non-author cannot repoint it; an insert pointing at another group is nulled.
+- **Push:** `send_group_post_push_trigger` → `send-message-push`, which now branches on
+  `payload.table === "group_posts"` and notifies every member except the author, muted members,
+  anyone blocked either way, and anyone with message notifications off. Payload `type:"group",
+  groupId`; App opens Messages underneath, then the chat. **The deployed function had DRIFTED from
+  the repo** (it carried the BadDeviceToken host-retry the repo copy lacked); the new repo file was
+  built from the deployed one and re-diffed after deploy (v16).
+- **Overlay slot:** `chatGroupId` shares z65 with `chatPeerId`; `presentGroupChat` / `presentChat` /
+  `presentProfile` / `dismissOverlays` all clear it — the invisible-overlay rule.
+- **Long-press** is a 420ms hold (contextmenu on desktop) with onTouchCancel, per the stuck-swipe
+  rule. Suites drive it with `dispatchEvent("contextmenu")` on `[data-bubble]`.
+- **Not built, deliberately:** typing indicator in groups (typing_status is peer-keyed), per-message
+  read receipts beyond "Seen by" under your last message, group photos/avatars (stacked member
+  avatars instead), admin roles beyond the creator.
+- **★ THE COLD-CONTEXT AUDIT (run before publishing) FOUND TWO HIGHS IN THE FIRST CUT, both fixed in
+  migration `group_chats_v2_audit`:** (1) add/remove PATCHed the PHONE's copy of `member_ids`, so a
+  stale list made the trigger see changes nobody asked for — a creator removing one person silently
+  kicked someone another member had just added, and a non-creator's add was refused as a
+  "removal". Membership now goes through `add_group_members(p_group, p_ids[])` /
+  `remove_group_member(p_group, p_user)`, which lock the server row; the client sends only the
+  delta and adopts the returned list. **Never write a whole array the client might hold stale.**
+  (2) The author-edit trigger only checked content for NON-authors, and the UPDATE policy does not
+  pin `user_id`, so an author could re-attribute their own message to another member (or move it
+  between groups, back-date it). id/group_id/user_id/created_at/client_id are now immutable for
+  everyone (verified: the finish-time re-share upsert still works, since it re-sends equal values).
+  Also fixed: read position is stamped by the server (`mark_group_read`, not the phone clock);
+  `group_inbox` returns the group itself so a just-added group appears (and its push opens) before
+  the next full refresh; a poll that started before a local change no longer overwrites it
+  (`localChangeAt`); photo signing is not cancelled by the 4s refetch; a failed send deletes the
+  uploaded photo; rename/share check the row came back; `leave_group` counts only live co-members;
+  `enforce_group_insert` keeps member order and pins `created_by`.
+  **Left for Mo (product call):** "people you follow" includes PUBLIC accounts you followed
+  one-tap with no approval, so anyone can add any public user to a group. Snapchat-style
+  "friends" would be a MUTUAL follow — a one-line trigger change if Mo wants it.
+- Guard: `pw_groupchat` (now 35 checks, incl. 1d just-added group listed, 6f-6h only the delta is
+  sent and the server's list wins — red-proofed by restoring the whole-list PATCH: 3 failures;
+  original 30 checks: inbox row + unread, bubbles, send writes and survives refetch,
+  Seen by, react via RPC, reply_to + quote, add-people offers only follows, mute, leave via RPC, new
+  group, Discover tile). Red-proofed: offering followers fails 6c/8a, a whole-map PATCH fails 4b.
+  `pw_silentfail`, `pw_postimgdelete`, `pw_muse10` were moved onto the new flows; the
+  postimgdelete stub's DELETE now answers with the row, since the chat treats `[]` (an RLS-filtered
+  delete) as "not deleted".
+
 ## ★ EXPLORE ON DISCOVER (Nov 18 2026) — strangers' public posts, and RLS decides who appears
 `ExploreSection` (src/lazy/DiscoverScreen.jsx), above the leaderboard: recent `posts` from people
 you do not follow, photo/PR posts first, newest first within each. **Who may appear is RLS's call,

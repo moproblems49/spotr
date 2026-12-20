@@ -5,6 +5,7 @@ import {
   F, DISPLAY, Icon, Avatar, Spinner, PullToRefresh, haptic, toast, sb,
   loadSession, saveSession, reportContent, SharedPostLink, postIdInText,
 } from "../App.jsx";
+import { NewGroupView, GroupAvatar, groupPreview, groupFromRow } from "./GroupChat.jsx";
 
 // Run an authed REST query; if it fails (most often an expired access token — the documented
 // foreground-refresh race), refresh the session once and retry before giving up. Both screens
@@ -47,21 +48,46 @@ function previewText(text) {
   return first ? `${first} · Shared a post` : "Shared a post";
 }
 
-export function MessagesScreen({ store, currentUserId, token, C, onBack, onOpenChat, paused = false }) {
+export function MessagesScreen({ store, setStore, currentUserId, token, C, onBack, onOpenChat, onOpenGroup, paused = false }) {
   const [rows, setRows] = useState(() => (_msgListCache.uid === currentUserId ? _msgListCache.rows : null)); // null = loading
   const [search, setSearch] = useState("");        // conversation filter (shown once threads grow)
   const [composeOpen, setComposeOpen] = useState(false); // pencil → people picker
   const [composeQ, setComposeQ] = useState("");
+  const [newGroup, setNewGroup] = useState(false);  // compose → "New group"
+  // One row per group I'm in, from group_inbox(): last message, unread count, muted.
+  const [groupRows, setGroupRows] = useState(() => (_msgListCache.uid === currentUserId ? _msgListCache.groups || [] : []));
   const aliveRef = useRef(true);
   const load = useCallback(async () => {
     const tok = token || loadSession()?.access_token;
     if (!tok) { setRows([]); return; }
     try {
       const ms = await queryWithRetry(`messages?or=(sender_id.eq.${currentUserId},recipient_id.eq.${currentUserId})&order=created_at.desc&limit=300`, {}, tok);
-      if (Array.isArray(ms)) _msgListCache = { uid: currentUserId, rows: ms };
+      if (Array.isArray(ms)) _msgListCache = { ..._msgListCache, uid: currentUserId, rows: ms };
       if (aliveRef.current) setRows(Array.isArray(ms) ? ms : []);
     } catch (e) { if (aliveRef.current) setRows(r => (r === null ? [] : r)); }
-  }, [currentUserId, token]);
+    // Groups are best-effort: a failure here must never blank the DM list.
+    try {
+      const gr = await sb.rpc("group_inbox", {}, token || loadSession()?.access_token);
+      if (Array.isArray(gr)) {
+        _msgListCache = { ..._msgListCache, uid: currentUserId, groups: gr };
+        if (aliveRef.current) setGroupRows(gr);
+        // group_inbox carries the group itself, so a group you were JUST added to (or one renamed
+        // elsewhere) reaches the store now instead of on the next full refresh — otherwise its
+        // unread count rang the badge over an inbox with no row for it.
+        if (setStore && gr.length) setStore(p => {
+          const byId = new Map((p.groups || []).map(x => [x.id, x]));
+          let changed = false;
+          for (const r of gr) {
+            const ng = groupFromRow(r), old = byId.get(ng.id);
+            if (!old || old.name !== ng.name || old.createdBy !== ng.createdBy || JSON.stringify(old.members) !== JSON.stringify(ng.members)) {
+              byId.set(ng.id, { ...(old || {}), ...ng }); changed = true;
+            }
+          }
+          return changed ? { ...p, groups: [...byId.values()] } : p;
+        });
+      }
+    } catch (e) {}
+  }, [currentUserId, token, setStore]);
   // ★ DON'T POLL A LIST NOBODY CAN SEE. This screen used to UNMOUNT when a chat opened (the chat
   // was an early return); now it stays mounted underneath, so its 10s/300-row poll was running
   // for the whole conversation on top of ChatView's own 3s poll — roughly six extra fetches a
@@ -88,6 +114,18 @@ export function MessagesScreen({ store, currentUserId, token, C, onBack, onOpenC
     return [...byPeer.values()];
   }, [rows, currentUserId, store.blockedUsers]);
 
+  // DMs and groups in one list, newest activity first (Instagram's inbox). A group with no
+  // messages yet sorts at the bottom rather than vanishing.
+  const threads = useMemo(() => {
+    const inbox = new Map(groupRows.map(r => [r.group_id, r]));
+    const groups = (store.groups || []).filter(g => (g.members || []).includes(currentUserId)).map(g => {
+      const r = inbox.get(g.id) || {};
+      return { kind:"group", key:"g:" + g.id, g, row:r, at: r.last_at ? new Date(r.last_at).getTime() : 0, unread: r.unread || 0, muted: !!r.muted };
+    });
+    const dms = convos.map(c => ({ kind:"dm", key:"d:" + c.peer, c, at: new Date(c.last.created_at).getTime(), unread: c.unread }));
+    return [...dms, ...groups].sort((a, b) => b.at - a.at);
+  }, [convos, groupRows, store.groups, currentUserId]);
+
   // Your message-able graph: everyone you follow or who follows you, minus blocked + self.
   // Powers both the "Message a friend" suggestions and the compose people picker.
   const graphUsers = useMemo(() => {
@@ -106,16 +144,17 @@ export function MessagesScreen({ store, currentUserId, token, C, onBack, onOpenC
     return graphUsers.filter(u => !convoSet.has(u.id)).slice(0, 8);
   }, [graphUsers, convos]);
   // Conversation filter — only worth screen space once the list has actually grown.
-  const showSearch = convos.length >= 6;
-  const filteredConvos = useMemo(() => {
+  const showSearch = threads.length >= 6;
+  const filteredThreads = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q || !showSearch) return convos;
-    return convos.filter(c => {
-      const u = (store.users || []).find(x => x.id === c.peer);
+    if (!q || !showSearch) return threads;
+    return threads.filter(t => {
+      if (t.kind === "group") return (t.g.name || "").toLowerCase().includes(q) || (t.row.last_caption || "").toLowerCase().includes(q);
+      const u = (store.users || []).find(x => x.id === t.c.peer);
       return (u?.name || "").toLowerCase().includes(q) || (u?.username || "").toLowerCase().includes(q)
-        || (c.last?.text || "").toLowerCase().includes(q);
+        || (t.c.last?.text || "").toLowerCase().includes(q);
     });
-  }, [convos, search, showSearch, store.users]);
+  }, [threads, search, showSearch, store.users]);
   const composeResults = useMemo(() => {
     const q = composeQ.trim().toLowerCase();
     const list = q ? graphUsers.filter(u => (u.name || "").toLowerCase().includes(q) || (u.username || "").toLowerCase().includes(q)) : graphUsers;
@@ -127,15 +166,25 @@ export function MessagesScreen({ store, currentUserId, token, C, onBack, onOpenC
       <div style={{ display:"flex", alignItems:"center", gap:10, padding:"calc(env(safe-area-inset-top) + 10px) 14px 10px", borderBottom:`1px solid ${C.divider}`, flexShrink:0 }}>
         <button onClick={onBack} aria-label="Back" style={{ fontSize:20, color:C.text, background:"none", border:"none", cursor:"pointer", padding:"12px 14px 12px 6px" }}>‹</button>
         <div style={{ fontSize:19, fontWeight:700, color:C.text, fontFamily:DISPLAY, letterSpacing:0.4, textTransform:"uppercase", flex:1 }}>Messages</div>
-        <button onClick={() => { setComposeOpen(o => !o); setComposeQ(""); haptic("tap"); }} aria-label="New message"
+        <button onClick={() => { setComposeOpen(o => !o); setNewGroup(false); setComposeQ(""); haptic("tap"); }} aria-label="New message"
           style={{ background:"none", border:"none", cursor:"pointer", padding:11, display:"flex", alignItems:"center", justifyContent:"center" }}>
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke={C.text} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
             <path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>
           </svg>
         </button>
       </div>
-      {composeOpen ? (
+      {composeOpen && newGroup ? (
+        <NewGroupView store={store} setStore={setStore} currentUserId={currentUserId} token={token} C={C}
+          onCancel={() => setNewGroup(false)}
+          onCreated={(gid) => { setNewGroup(false); setComposeOpen(false); load(); onOpenGroup && onOpenGroup(gid); }}/>
+      ) : composeOpen ? (
         <div style={{ flex:1, minHeight:0, overflowY:"auto" }}>
+          <button onClick={() => setNewGroup(true)} data-new-group-row
+            style={{ width:"100%", display:"flex", alignItems:"center", gap:12, padding:"12px 14px 6px", background:"none", border:"none", cursor:"pointer", fontFamily:F, textAlign:"left" }}>
+            <span style={{ width:40, height:40, borderRadius:"50%", background:C.divider, display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0 }}><Icon name="users" size={19} color={C.text}/></span>
+            <span style={{ flex:1, fontSize:14, fontWeight:700, color:C.text }}>New group</span>
+            <span style={{ fontSize:16, color:C.muted }}>›</span>
+          </button>
           <div style={{ padding:"12px 14px 6px" }}>
             <input type="text" value={composeQ} onChange={e => setComposeQ(e.target.value)} placeholder="Search people…" autoFocus
               style={{ width:"100%", boxSizing:"border-box", padding:"10px 14px", borderRadius:12, border:`1px solid ${C.border}`, background:C.card || "transparent", color:C.text, fontSize:15, outline:"none", fontFamily:F }}/>
@@ -166,26 +215,49 @@ export function MessagesScreen({ store, currentUserId, token, C, onBack, onOpenC
               style={{ width:"100%", boxSizing:"border-box", padding:"9px 14px", borderRadius:12, border:`1px solid ${C.border}`, background:C.card || "transparent", color:C.text, fontSize:14, outline:"none", fontFamily:F }}/>
           </div>
         )}
-        {showSearch && search.trim() && filteredConvos.length === 0 && (
+        {showSearch && search.trim() && filteredThreads.length === 0 && (
           <div style={{ padding:"20px 24px", textAlign:"center", color:C.sub, fontSize:13 }}>No conversations match.</div>
         )}
-        {rows !== null && convos.length === 0 && friends.length === 0 && (
+        {rows !== null && threads.length === 0 && friends.length === 0 && (
           <div style={{ padding:"48px 24px", textAlign:"center", color:C.sub, fontSize:13, lineHeight:1.6 }}>
             <div style={{ marginBottom:12, display:"flex", justifyContent:"center" }}><Icon name="users" size={36} color={C.sub}/></div>
             <div style={{ fontSize:15, fontWeight:700, color:C.text, marginBottom:6 }}>No messages yet</div>
             Follow some lifters in Discover, then message them from here or their profile.
           </div>
         )}
-        {rows !== null && convos.length === 0 && friends.length > 0 && (
+        {rows !== null && threads.length === 0 && friends.length > 0 && (
           <div style={{ padding:"26px 24px 6px", textAlign:"center", color:C.sub, fontSize:13, lineHeight:1.6 }}>
             <div style={{ fontSize:15, fontWeight:700, color:C.text, marginBottom:4 }}>No messages yet</div>
             Start one with someone you follow.
           </div>
         )}
-        {filteredConvos.map(c => {
+        {filteredThreads.map(t => {
+          if (t.kind === "group") {
+            const g = t.g, r = t.row, unread = t.unread > 0;
+            const who = r.last_user_id === currentUserId ? "You: "
+              : r.last_user_id ? `${(((store.users || []).find(x => x.id === r.last_user_id)?.name) || "Someone").split(" ")[0]}: ` : "";
+            const prev = r.last_id ? groupPreview(r) : `${(g.members || []).length} member${(g.members || []).length === 1 ? "" : "s"} · say hi`;
+            return (
+              <div key={t.key} data-group-thread={g.id} onClick={() => onOpenGroup && onOpenGroup(g.id)} style={{ display:"flex", alignItems:"center", gap:12, padding:"12px 14px", cursor:"pointer", borderBottom:`1px solid ${C.divider}` }}>
+                <GroupAvatar group={g} store={store} currentUserId={currentUserId} size={46} C={C}/>
+                <div style={{ flex:1, minWidth:0 }}>
+                  <div style={{ display:"flex", justifyContent:"space-between", alignItems:"baseline", gap:8 }}>
+                    <div style={{ fontSize:14, fontWeight: unread ? 800 : 600, color:C.text, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{g.name}</div>
+                    {r.last_at && <div style={{ fontSize:11, color:C.sub, flexShrink:0 }}>{fmtMsgTime(r.last_at)}</div>}
+                  </div>
+                  <div style={{ fontSize:13, color: unread ? C.text : C.sub, fontWeight: unread ? 600 : 400, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap", marginTop:2 }}>
+                    {r.last_id ? who : ""}{prev}
+                  </div>
+                </div>
+                {t.muted && <span aria-label="Muted" title="Muted" style={{ fontSize:11, color:C.sub, flexShrink:0 }}>Muted</span>}
+                {unread && <span data-group-unread style={{ background: t.muted ? C.divider : C.primary, color: t.muted ? C.text : C.onPrimary, borderRadius:10, minWidth:18, height:18, padding:"0 5px", fontSize:11, fontWeight:800, display:"flex", alignItems:"center", justifyContent:"center" }}>{t.unread > 99 ? "99+" : t.unread}</span>}
+              </div>
+            );
+          }
+          const c = t.c;
           const u = (store.users || []).find(x => x.id === c.peer);
           return (
-            <div key={c.peer} onClick={() => onOpenChat(c.peer)} style={{ display:"flex", alignItems:"center", gap:12, padding:"12px 14px", cursor:"pointer", borderBottom:`1px solid ${C.divider}` }}>
+            <div key={t.key} onClick={() => onOpenChat(c.peer)} style={{ display:"flex", alignItems:"center", gap:12, padding:"12px 14px", cursor:"pointer", borderBottom:`1px solid ${C.divider}` }}>
               <Avatar user={u || { name:"?", username:"unknown" }} size={46} C={C}/>
               <div style={{ flex:1, minWidth:0 }}>
                 <div style={{ display:"flex", justifyContent:"space-between", alignItems:"baseline", gap:8 }}>
@@ -201,7 +273,7 @@ export function MessagesScreen({ store, currentUserId, token, C, onBack, onOpenC
           );
         })}
         {rows !== null && friends.length > 0 && (
-          <div style={{ marginTop: convos.length ? 20 : 8, paddingBottom:8 }}>
+          <div style={{ marginTop: threads.length ? 20 : 8, paddingBottom:8 }}>
             <div style={{ padding:"0 14px 6px", fontSize:11, fontWeight:700, letterSpacing:1, color:C.muted }}>MESSAGE A FRIEND</div>
             {friends.map(u => (
               <div key={u.id} onClick={() => onOpenChat(u.id)} style={{ display:"flex", alignItems:"center", gap:12, padding:"9px 14px", cursor:"pointer" }}>

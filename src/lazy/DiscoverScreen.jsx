@@ -1,18 +1,16 @@
 // Lazy-loaded: the Discover tab (search, leaderboard, suggested people, plus its two pushed
 // sub-screens Groups and Friends Activity, and the Exercise Detail sheet reached from search).
 // Not the default landing tab, so this only needs to load once someone actually switches to it.
-import { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
-import { cvt, dKey, dateFromKey, devWarn, uid, fmtWorkoutDuration } from "../engine/core.js";
+import { cvt, dKey, dateFromKey, devWarn, fmtWorkoutDuration } from "../engine/core.js";
 import { sessionVolume } from "../engine/workout.js";
 import { EXERCISE_DB } from "../engine/exercises.js";
 import { calcWeeklyStreak, storeStreak, prsBySession } from "../engine/insights.js";
-import { F, MONO, Icon, Avatar, MuscleIcon, Skeleton, Sheet, NAV_CLEARANCE, toast, haptic, sb, shareLink, getDiscoverSubTab, setDiscoverSubTabValue, SUPABASE_URL, SUPABASE_KEY, ExerciseDetail, SectionLabel, FlatRow, ThemeMark, normalizePostRow, safeMediaSrc, shareOrigin, PostCard, pinnedPostIds, PullToRefresh } from "../App.jsx";
+import { F, MONO, Icon, Avatar, MuscleIcon, Skeleton, NAV_CLEARANCE, toast, haptic, sb, shareLink, getDiscoverSubTab, setDiscoverSubTabValue, ExerciseDetail, SectionLabel, FlatRow, ThemeMark, normalizePostRow, safeMediaSrc, shareOrigin, PostCard, pinnedPostIds, PullToRefresh } from "../App.jsx";
 
-// GROUP DETAIL — lazy-loaded (src/lazy/GroupDetail.jsx). Most sessions never open a group.
-const GroupDetail = lazy(() => import("./GroupDetail.jsx"));
 
-export default function DiscoverScreen({ store, setStore, currentUserId, onUserClick, setTab, C, token, onFollow, postHandlers, onRefresh }) {
+export default function DiscoverScreen({ store, setStore, currentUserId, onUserClick, setTab, C, token, onFollow, postHandlers, onRefresh, onOpenGroups }) {
   // Bumped by pull-to-refresh: re-fetches Explore (with a fresh draw) and the friends' PRs.
   const [refreshTick, setRefreshTick] = useState(0);
   const [q, setQ] = useState("");
@@ -111,13 +109,6 @@ export default function DiscoverScreen({ store, setStore, currentUserId, onUserC
   }
   // Pushed sub-screens animate in from the right (same feel as switching tabs) instead of
   // swapping instantly. The wrapper is a plain flex column so the screen still fills the tab body.
-  if (subTab === "groups") {
-    return (
-      <div className="seshd-push-in" style={{ flex:1, display:"flex", flexDirection:"column", minHeight:0 }}>
-        <GroupsScreen store={store} setStore={setStore} currentUserId={currentUserId} C={C} onBack={() => setSubTab("discover")} token={token}/>
-      </div>
-    );
-  }
   if (subTab === "explore") {
     return (
       <div className="seshd-push-in" style={{ flex:1, display:"flex", flexDirection:"column", minHeight:0 }}>
@@ -263,7 +254,8 @@ export default function DiscoverScreen({ store, setStore, currentUserId, onUserC
               </div>
               <ThemeMark C={C} slot="friends" size={62} top={10} right={12} opacity={0.34} plant plantSize={140}/>
             </button>
-            <button onClick={() => setSubTab("groups")} style={{
+            {/* Groups are chats inside Messages now (Dec 20 2026); this tile is a shortcut there. */}
+            <button onClick={() => onOpenGroups && onOpenGroups()} data-groups-tile style={{
               // overflow:hidden is what crops a PLANTED mark at the rounded corner, so the trunk
               // reads as running off the card instead of stopping short of the edge.
               position:"relative", overflow:"hidden", background:C.surface, color:C.text,
@@ -277,7 +269,7 @@ export default function DiscoverScreen({ store, setStore, currentUserId, onUserC
               </div>
               <div>
                 <div style={{ fontSize:14, fontWeight:700, letterSpacing:-0.3 }}>Groups</div>
-                <div style={{ fontSize:11, color:C.sub, marginTop:3 }}>{(store.groups?.length || 0) > 0 ? `${store.groups.length} joined` : "Private crews"}</div>
+                <div style={{ fontSize:11, color:C.sub, marginTop:3 }}>{(store.groups?.length || 0) > 0 ? `${store.groups.length} group chat${store.groups.length === 1 ? "" : "s"}` : "Chat with your crew"}</div>
               </div>
               <ThemeMark C={C} slot="groups" size={62} top={10} right={12} opacity={0.34} plant plantSize={140}/>
             </button>
@@ -814,249 +806,9 @@ function ExploreFeedScreen({ store, setStore, currentUserId, following, token, C
   );
 }
 
-// GroupsScreen and FriendsActivityScreen used to live in App.jsx, but they're reached only from
-// here (Discover's "groups"/"activity" pushed sub-screens) — moved in Aug 24, 2026 so they and
-// GroupDetail's own lazy import ship only in this already-lazy chunk instead of App.jsx's eager
-// main bundle.
-
-function GroupsScreen({ store, setStore, currentUserId, C, onBack, token }) {
-  const [showCreate, setShowCreate] = useState(false);
-  const [newName, setNewName] = useState("");
-  const [newDesc, setNewDesc] = useState("");
-  const [activeGroup, setActiveGroup] = useState(null);
-  const myGroups = (store.groups || []).filter(g => (g.members||g.member_ids||[]).includes(currentUserId));
-
-  // UNREAD DOTS FOR GROUPS. Group posts are fetched inside GroupDetail, so this list had no idea
-  // anything had happened in them — you had to open each one to find out. One query gets the
-  // newest post per group (RLS already restricts it to groups you belong to), and it is compared
-  // against a per-group "last opened" stamp. Your OWN posts never mark a group unread.
-  const [groupLastSeen, setGroupLastSeen] = useState(() => {
-    try { return JSON.parse(localStorage.getItem("seshd_group_seen") || "{}"); } catch { return {}; }
-  });
-  const [groupNewest, setGroupNewest] = useState({});
-  // ONLY REAL SERVER IDS. `createGroup` puts a local `uid()` into store.groups the moment you tap
-  // Create, before the insert returns — and `groups.id` is a uuid column, so splicing that into
-  // `group_id=in.(…)` makes PostgREST reject the WHOLE query with 22P02. Measured: one temp id and
-  // every group lost its dot until the next reload, because the catch below swallows the 400.
-  // STILL LOAD-BEARING even though createGroup now rolls the temp row back on failure: the id is
-  // real for the whole in-flight window between the optimistic insert and the server's reply, and
-  // this effect can fire in it. The rollback removes the PERMANENT case, this removes the transient
-  // one — don't delete either on the strength of the other.
-  const isServerId = (v) => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
-  const unreadIds = myGroups.map(g => g.id).filter(isServerId);
-  const groupIds = unreadIds.join(",");
-  useEffect(() => {
-    if (!token || !unreadIds.length) return;
-    let cancelled = false;
-    (async () => {
-      // ONE QUERY PER GROUP, not one shared query with a row cap. A single
-      // `in.(…)&order=created_at.desc&limit=200` returns the newest 200 rows ACROSS your groups,
-      // so one chatty group swallows the whole budget and a quiet group's genuine unread post is
-      // never seen — measured with 200 posts in one group and 1 in another: 1 dot, expected 2.
-      // There is no per-group ordering in PostgREST, so the cap is a hard ceiling rather than a
-      // tuning knob. `limit=1` per group is exact, and people belong to a handful of groups.
-      const results = await Promise.all(unreadIds.map(async (gid) => {
-        try {
-          const rows = await sb.query(
-            `group_posts?group_id=eq.${gid}&user_id=neq.${currentUserId}&select=created_at&order=created_at.desc&limit=1`,
-            {}, token);
-          const ts = Array.isArray(rows) && rows[0] ? new Date(rows[0].created_at).getTime() : NaN;
-          return [gid, Number.isFinite(ts) ? ts : null];
-        } catch (e) { return [gid, null]; }   // a missing dot is not worth an error toast
-      }));
-      if (cancelled) return;
-      const newest = {};
-      for (const [gid, ts] of results) if (ts) newest[gid] = ts;
-      setGroupNewest(newest);
-    })();
-    return () => { cancelled = true; };
-  }, [token, groupIds, currentUserId]);
-  const markGroupSeen = (gid) => {
-    setGroupLastSeen(prev => {
-      const next = { ...prev, [gid]: Date.now() };
-      try { localStorage.setItem("seshd_group_seen", JSON.stringify(next)); } catch {}
-      return next;
-    });
-  };
-  // A group you have NEVER opened should not scream about every post that predates you seeing it,
-  // but it should still show that there is something in there — so an unseen group counts as
-  // unread only if it has any post at all from someone else.
-  const groupHasUnread = (gid) => {
-    const newest = groupNewest[gid];
-    if (!newest) return false;
-    const seen = groupLastSeen[gid];
-    return !seen || newest > seen;
-  };
-
-  async function createGroup() {
-    if (!newName) return;
-    const tempId = uid();
-    const localGroup = { id: tempId, name: newName, description: newDesc, createdBy: currentUserId, members: [currentUserId], icon: "🏋️" };
-    setStore(p => ({ ...p, groups: [...(p.groups || []), localGroup] }));
-    setShowCreate(false); setNewName(""); setNewDesc("");
-    if (token) {
-      // ★ A GROUP THAT NEVER REACHED THE SERVER MUST NOT SURVIVE IN THE LIST, AND THE OLD CODE
-      // KEPT IT. `res.ok` false, a non-array reply, or a thrown fetch all fell through the `if`
-      // into an empty catch, leaving the optimistic row sitting there with its LOCAL `uid()` id —
-      // a base36 string, not a uuid. That is not merely a group that does not work: the
-      // unread-dot query splices these ids into an `in.()` on a uuid column, and one bad id makes
-      // PostgREST reject the WHOLE query with 22P02, so a single failed create silently killed
-      // the unread dot for EVERY group the user is in. Roll the optimistic row back and say so.
-      let created = false;
-      try {
-        const res = await fetch(`${SUPABASE_URL}/rest/v1/groups`, {
-          method: "POST",
-          headers: { "apikey": SUPABASE_KEY, "Authorization": `Bearer ${token}`, "Content-Type": "application/json", "Prefer": "return=representation" },
-          body: JSON.stringify({ name: newName, description: newDesc, created_by: currentUserId, member_ids: [currentUserId], icon: "🏋️" })
-        });
-        // A bare fetch RESOLVES on 4xx/5xx, so without this check a refusal ran the success path.
-        if (res.ok) {
-          const data = await res.json().catch(() => null);
-          const dbGroup = Array.isArray(data) ? data[0] : data;
-          if (dbGroup?.id) {
-            // Replace temp id with real UUID from DB
-            setStore(p => ({ ...p, groups: p.groups.map(g => g.id === tempId ? { ...g, id: dbGroup.id } : g) }));
-            created = true;
-          }
-        }
-      } catch {}
-      if (!created) {
-        setStore(p => ({ ...p, groups: (p.groups || []).filter(g => g.id !== tempId) }));
-        toast("Couldn't create the group — check your connection and try again", "error");
-      }
-    }
-  }
-
-  async function updateGroupMembers(groupId, newMembers) {
-    // ★ THIS WRITE IS REFUSED BY A REAL DATABASE GUARD AND THE OLD CODE COULD NOT TELL.
-    // `enforce_group_creator_manages` only lets the group's CREATOR rewrite member_ids (any other
-    // member may remove exactly themselves), so a non-creator adding somebody gets a 4xx — and a
-    // bare fetch RESOLVES on 4xx, straight past an empty catch. The member appeared in the list,
-    // stayed through a tab switch, and vanished on the next foreground when loadUserData replaced
-    // `groups` from the server. Revert the optimistic change and name what happened.
-    const prevGroup = (store.groups || []).find(gr => gr.id === groupId);
-    const prevMembers = prevGroup ? (prevGroup.members || prevGroup.member_ids || []) : null;
-    setStore(p => ({ ...p, groups: p.groups.map(gr => gr.id !== groupId ? gr : { ...gr, members: newMembers, member_ids: newMembers }) }));
-    if (!token) return;
-    let ok = false, status = 0;
-    try {
-      const res = await fetch(`${SUPABASE_URL}/rest/v1/groups?id=eq.${groupId}`, {
-        method: "PATCH",
-        headers: { "apikey": SUPABASE_KEY, "Authorization": `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ member_ids: newMembers })
-      });
-      ok = res.ok; status = res.status;
-    } catch {}
-    if (!ok && prevMembers) {
-      setStore(p => ({ ...p, groups: p.groups.map(gr => gr.id !== groupId ? gr : { ...gr, members: prevMembers, member_ids: prevMembers }) }));
-      // ★ BRANCH ON WHAT THE SERVER SAID, NOT ON WHO THE CALLER IS. The first cut picked this
-      // message from `createdBy !== currentUserId`, which is wrong every time it can appear:
-      // `enforce_group_creator_manages` explicitly PERMITS a non-creator's leave ("members may
-      // only leave"), and a non-creator cannot reach the invite UI at all (GroupDetail gates the
-      // whole block on `currentUserId === g.createdBy`). So the only membership write a
-      // non-creator can produce is a leave, which the server allows — meaning the role branch
-      // fired only when the real cause was a dead connection, telling a member they are not
-      // allowed to leave a group they are always allowed to leave. 403 is the refusal; anything
-      // else (including a thrown fetch, status 0) is a transport problem.
-      toast(status === 403
-        ? "Only the group's creator can change who's in it"
-        : "Couldn't update the group — check your connection and try again", "error");
-    }
-  }
-
-  if (activeGroup) {
-    const g = (store.groups || []).find(x => x.id === activeGroup);
-    if (!g) { setActiveGroup(null); return null; }
-    const members = (g.members||[]).map(mid => store.users.find(u => u.id === mid)).filter(Boolean);
-    const notMembers = store.users.filter(u => !(g.members||[]).includes(u.id) && u.id !== currentUserId);
-    return <Suspense fallback={null}><GroupDetail
-      g={g} members={members} notMembers={notMembers}
-      currentUserId={currentUserId} store={store} setStore={setStore} C={C} token={token}
-      onBack={() => setActiveGroup(null)}
-      onUpdateMembers={updateGroupMembers}
-      onLeave={() => { updateGroupMembers(g.id, (g.members||[]).filter(m => m !== currentUserId)); setActiveGroup(null); }}
-    /></Suspense>;
-  }
-
-  return (
-    <div style={{ overflowY:"auto", flex:1, paddingBottom:NAV_CLEARANCE }}>
-      <div style={{ display:"flex", alignItems:"center", gap:10, padding:"12px 14px", borderBottom:`1px solid ${C.divider}` }}>
-        {onBack && <button onClick={onBack} aria-label="Back" style={{ background:"none", border:"none", fontSize:22, cursor:"pointer", color:C.text, padding:"11px 14px 11px 2px" }}>‹</button>}
-        <div style={{ flex:1, fontSize:18, fontWeight:700, color:C.text }}>Groups</div>
-        <button onClick={() => setShowCreate(true)} style={{
-          background:C.primary, color:C.onPrimary, border:"none", borderRadius:6,
-          padding:"6px 12px", fontSize:12, fontWeight:600, cursor:"pointer", fontFamily:F
-        }}>+ New</button>
-      </div>
-      <div style={{ padding:"16px 14px" }}>
-      <div style={{ fontSize:12, color:C.sub, marginBottom:16, lineHeight:1.5 }}>
-        Private groups for your gym crew or teammates. Only members see activity inside.
-      </div>
-      {!myGroups.length && (
-        <div style={{
-          background:"none", border:`1px dashed ${C.border}`,
-          borderRadius:12, padding:"26px", textAlign:"center"
-        }}>
-          <div style={{ marginBottom:10, display:"flex", justifyContent:"center" }}><Icon name="users" size={32} color={C.sub}/></div>
-          <div style={{ fontSize:14, fontWeight:600, color:C.text, marginBottom:4 }}>No groups yet</div>
-          <div style={{ fontSize:12, color:C.sub, marginBottom:14 }}>Create one for your gym crew or team</div>
-          <button onClick={() => setShowCreate(true)} style={{
-            background:C.primary, color:C.onPrimary, border:"none", borderRadius:8,
-            padding:"9px 18px", fontSize:12, fontWeight:600, cursor:"pointer", fontFamily:F
-          }}>Create Group</button>
-        </div>
-      )}
-      {myGroups.map(g => (
-        <div key={g.id} onClick={() => { markGroupSeen(g.id); setActiveGroup(g.id); }} style={{
-          border:`1px solid ${groupHasUnread(g.id) ? `${C.accent}55` : C.border}`, borderRadius:10, padding:"14px",
-          marginBottom:8, cursor:"pointer"
-        }}>
-          <div style={{ display:"flex", alignItems:"center", gap:11, marginBottom:g.description?6:0 }}>
-            <div style={{ position:"relative", flexShrink:0 }}>
-              <div style={{ width:38, height:38, borderRadius:10, background:C.accentSoft, display:"flex", alignItems:"center", justifyContent:"center" }}><Icon name="users" size={19} color={C.accent}/></div>
-              {groupHasUnread(g.id) && (
-                <span aria-label="New posts" style={{ position:"absolute", top:-3, right:-3, width:11, height:11, borderRadius:"50%", background:C.accent, border:`2px solid ${C.bg}` }}/>
-              )}
-            </div>
-            <div style={{ flex:1 }}>
-              <div style={{ fontSize:14, fontWeight: groupHasUnread(g.id) ? 700 : 600, color:C.text }}>{g.name}</div>
-              <div style={{ fontSize:11, color: groupHasUnread(g.id) ? C.accent : C.sub, marginTop:1 }}>
-                {groupHasUnread(g.id) ? "New posts" : `${g.members.length} member${g.members.length===1?"":"s"}`}
-              </div>
-            </div>
-            <span style={{ fontSize:16, color:C.sub }}>›</span>
-          </div>
-          {g.description && <div style={{ fontSize:12, color:C.textDim, lineHeight:1.4 }}>{g.description}</div>}
-        </div>
-      ))}
-
-      <Sheet open={showCreate} onClose={() => setShowCreate(false)} z={300} dragHandle
-        panelStyle={{ background:C.bg, borderRadius:"16px 16px 0 0", padding:"18px 18px 32px", borderTop:`1px solid ${C.overlayEdge}` }}>
-        {showCreate && (
-          <>
-            <div style={{ fontSize:14, fontWeight:700, color:C.text, marginBottom:14 }}>New Group</div>
-            <input
-              value={newName} onChange={e => setNewName(e.target.value)}
-              placeholder="Group name"
-              style={{ width:"100%", background:C.divider, border:"none", borderRadius:8, padding:"11px 14px", fontSize:14, color:C.text, outline:"none", marginBottom:10, boxSizing:"border-box", fontFamily:F }}
-            />
-            <textarea
-              value={newDesc} onChange={e => setNewDesc(e.target.value)}
-              placeholder="What's this group for?"
-              rows={2}
-              style={{ width:"100%", background:C.divider, border:"none", borderRadius:8, padding:"11px 14px", fontSize:13, color:C.text, outline:"none", marginBottom:14, boxSizing:"border-box", resize:"none", fontFamily:F }}
-            />
-            <div style={{ display:"flex", gap:8 }}>
-              <button onClick={() => setShowCreate(false)} style={{ flex:1, padding:"11px", background:"none", border:`1px solid ${C.border}`, borderRadius:8, color:C.text, fontSize:13, cursor:"pointer", fontFamily:F }}>Cancel</button>
-              <button onClick={createGroup} style={{ flex:1, padding:"11px", background:C.primary, border:"none", borderRadius:8, color:C.onPrimary, fontSize:13, fontWeight:600, cursor:"pointer", fontFamily:F }}>Create</button>
-            </div>
-          </>
-        )}
-      </Sheet>
-      </div>
-    </div>
-  );
-}
+// FriendsActivityScreen used to live in App.jsx; it is reached only from here (Discover's
+// "activity" pushed sub-screen). Groups left Discover on Dec 20 2026: they are chats inside
+// Messages now (src/lazy/GroupChat.jsx), and the Discover tile is a shortcut to Messages.
 
 function FriendsActivityScreen({ store, currentUserId, C, unit, onBack, onUserClick, token }) {
   const me = store.users.find(u => u.id === currentUserId);

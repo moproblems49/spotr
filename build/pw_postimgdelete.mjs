@@ -3,11 +3,27 @@
 // and invisible to the user. Two surfaces:
 //
 //   1. Your own FEED post (PostCard "···" -> Delete) — the image is a full public-bucket URL.
-//   2. A GROUP post (GroupDetail "···" -> Delete post) — the image is a bare private-bucket path.
+//   2. A GROUP message (long-press -> Delete) — the image is a bare private-bucket path.
 //
 // Shown red against the pre-fix code: the posts/group_posts row is deleted but no storage DELETE
 // ever fires, in either case.
 import { chromium } from "playwright-core";
+
+// Groups are chats in Messages now: open the group from the inbox, and delete a message by
+// long-pressing it (contextmenu is the desktop stand-in) → Delete → confirm.
+async function openGroupChat(page) {
+  await page.locator('[aria-label="Messages"]').first().click({ force: true }).catch(() => {});
+  await page.waitForTimeout(900);
+  await page.locator("[data-group-thread]").first().click({ force: true }).catch(() => {});
+  await page.waitForTimeout(1500);
+}
+async function deleteGroupMessage(page) {
+  await page.locator("[data-bubble]").first().dispatchEvent("contextmenu").catch(() => {});
+  await page.waitForTimeout(500);
+  await page.locator("[data-msg-actions] button", { hasText: /^Delete$/ }).first().click({ force: true }).catch(() => {});
+  await page.waitForTimeout(400);
+  await page.getByRole("button", { name: /^Delete$/ }).last().click({ force: true }).catch(() => {});
+}
 
 const PORT = process.env.PORT || "8199";
 const ME = "11111111-1111-4111-8111-111111111111";
@@ -119,28 +135,22 @@ const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromi
       return r.fulfill({ status:200, contentType:"application/json",
         body: JSON.stringify([{ id:"gp1", group_id: GID, user_id: ME, type:"photo", caption:"crew day",
           image_url: GROUP_PATH, created_at: new Date(Date.now() - 36e5).toISOString(), reactions:{} }]) });
+    // A real DELETE with return=representation answers with the row it removed; an RLS-filtered
+    // one answers []. The group chat treats [] as "not deleted", so the stub must be faithful.
+    if (m === "DELETE" && /group_posts/.test(u)) return r.fulfill({ status:200, contentType:"application/json", body: JSON.stringify([{ id:"gp1" }]) });
     if (m === "DELETE") return r.fulfill({ status:200, contentType:"application/json", body:"[]" });
     r.fulfill({ status:200, contentType:"application/json", body:"[]" });
   });
   await page.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: "domcontentloaded" });
   await page.waitForTimeout(3000);
 
-  // Reach the group: Discover -> Groups -> the seeded group.
-  await page.getByLabel("Discover").first().click().catch(() => {});
-  await page.waitForTimeout(1000);
-  await page.evaluate(() => { const b = [...document.querySelectorAll("button, div")].find(x => /groups/i.test((x.textContent||"").trim()) && (x.textContent||"").trim().length < 12); b && b.click(); });
-  await page.waitForTimeout(800);
-  await page.evaluate(() => { const b = [...document.querySelectorAll("button, div")].find(x => (x.textContent||"").trim() === "Seshd Crew"); b && b.click(); });
-  await page.waitForTimeout(1200);
+  // Reach the group: Messages -> the seeded group (groups are chats in Messages since Dec 20 2026).
+  await openGroupChat(page);
 
   const opened = await page.evaluate(() => /crew day/i.test(document.body.innerText));
   check("4. the group post is on screen", opened, (await page.evaluate(() => document.body.innerText)).slice(0, 200).replace(/\n/g, " | "));
 
-  await page.evaluate(() => { const b = [...document.querySelectorAll("button")].find(x => (x.textContent||"").trim() === "⋯" || (x.textContent||"").trim() === "···"); b && b.click(); });
-  await page.waitForTimeout(500);
-  await page.evaluate(() => { const b = [...document.querySelectorAll("button")].find(x => /delete post/i.test((x.textContent||"").trim())); b && b.click(); });
-  await page.waitForTimeout(400);
-  await page.evaluate(() => { const b = [...document.querySelectorAll("button")].find(x => /tap again to confirm/i.test((x.textContent||"").trim())); b && b.click(); });
+  await deleteGroupMessage(page);
   await page.waitForTimeout(1200);
 
   const imgDelete = storageWrites.find(w => w.method === "DELETE" && w.url.includes(GROUP_PATH));
@@ -198,20 +208,11 @@ const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromi
   });
   await page.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: "domcontentloaded" });
   await page.waitForTimeout(3000);
-  await page.getByLabel("Discover").first().click().catch(() => {});
-  await page.waitForTimeout(1000);
-  await page.evaluate(() => { const b = [...document.querySelectorAll("button, div")].find(x => /groups/i.test((x.textContent||"").trim()) && (x.textContent||"").trim().length < 12); b && b.click(); });
-  await page.waitForTimeout(800);
-  await page.evaluate(() => { const b = [...document.querySelectorAll("button, div")].find(x => (x.textContent||"").trim() === "Seshd Crew"); b && b.click(); });
-  await page.waitForTimeout(1200);
+  await openGroupChat(page);
   check("6. the fail-case group post is on screen",
     await page.evaluate(() => /fail case/i.test(document.body.innerText)));
 
-  await page.evaluate(() => { const b = [...document.querySelectorAll("button")].find(x => (x.textContent||"").trim() === "⋯" || (x.textContent||"").trim() === "···"); b && b.click(); });
-  await page.waitForTimeout(500);
-  await page.evaluate(() => { const b = [...document.querySelectorAll("button")].find(x => /delete post/i.test((x.textContent||"").trim())); b && b.click(); });
-  await page.waitForTimeout(400);
-  await page.evaluate(() => { const b = [...document.querySelectorAll("button")].find(x => /tap again to confirm/i.test((x.textContent||"").trim())); b && b.click(); });
+  await deleteGroupMessage(page);
   await page.waitForTimeout(1500);
 
   const badDelete = storageWrites.find(w => w.method === "DELETE" && w.url.includes("failcase"));

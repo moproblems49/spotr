@@ -67,30 +67,28 @@ async function boot(withWorkout) {
   await page.close();
 }
 
-// ── 2. The group feed tab says what the group is for ────────────────────────────────────────
+// ── 2. A group says what it is for ─────────────────────────────────────────────────────────
+// Groups are chats in Messages since Dec 20 2026; the description lives in the group's info sheet
+// (tap the chat header), the same place Instagram puts it.
 {
-  const page = await boot(false);
-  const openGroup = async (name) => {
-    await page.locator('[aria-label="Discover"], [aria-label="discover"]').first().click({ force: true });
-    await page.waitForTimeout(800);
-    const gt = page.getByText(/^Groups$/).first();
-    if (await gt.count()) { await gt.click({ force: true }); await page.waitForTimeout(500); }
-    await page.getByText(new RegExp(`^${name}$`)).first().click({ force: true });
+  const openInfo = async (page, name) => {
+    await page.locator('[aria-label="Messages"]').first().click({ force: true });
+    await page.waitForTimeout(900);
+    await page.locator("[data-group-thread]", { hasText: name }).first().click({ force: true });
     await page.waitForTimeout(1200);
+    const chatOpen = await page.getByPlaceholder(`Message ${name}…`).count() > 0;
+    await page.locator("[data-group-header]").click({ force: true });
+    await page.waitForTimeout(600);
+    return chatOpen;
   };
-  await openGroup("Upper Day Crew");
+  const page = await boot(false);
+  check("[control] the group chat opened", await openInfo(page, "Upper Day Crew"));
   const about = await page.locator("[data-group-about]").first().innerText().catch(() => "");
-  check("the Feed tab shows an About card with the description", about.includes(DESC), JSON.stringify(about));
-  check("[control] the group opened on the Feed tab", await page.getByPlaceholder("Post to Upper Day Crew...").count() > 0);
-  await page.getByRole("button", { name: /^Members$/ }).first().click({ force: true }); await page.waitForTimeout(400);
-  check("[control] Members still shows the same text", (await page.evaluate(() => document.body.innerText)).includes(DESC));
+  check("the group info shows the description", about.includes(DESC), JSON.stringify(about));
   await page.close();
   const p2 = await boot(false);
-  await p2.locator('[aria-label="Discover"], [aria-label="discover"]').first().click({ force: true }); await p2.waitForTimeout(800);
-  const gt = p2.getByText(/^Groups$/).first(); if (await gt.count()) { await gt.click({ force: true }); await p2.waitForTimeout(500); }
-  await p2.getByText(/^Quiet Crew$/).first().click({ force: true }); await p2.waitForTimeout(1200);
-  check("[control] the description-less group opened", await p2.getByPlaceholder("Post to Quiet Crew...").count() > 0);
-  check("a group with no description shows no About card", await p2.locator("[data-group-about]").count() === 0);
+  check("[control] the description-less group opened", await openInfo(p2, "Quiet Crew"));
+  check("a group with no description shows no About text", await p2.locator("[data-group-about]").count() === 0);
   await p2.close();
 }
 await browser.close();
