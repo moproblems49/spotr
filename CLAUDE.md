@@ -3472,7 +3472,7 @@ tab", then: "anyone can add people, but only people that are friends. It should 
   (`GroupChatView`), its info sheet, the people picker and `NewGroupView`. `GroupDetail.jsx` and
   Discover's `GroupsScreen` are DELETED; the Discover "Groups" tile is now a shortcut that opens
   Messages (`onOpenGroups`), kept so the seasonal `groups` mark slot still has a home.
-- **"Friends" = people you FOLLOW (accepted), not blocked.** That rule lives in the DATABASE, not the
+- **"Friends" = you follow EACH OTHER (both accepted), not blocked** (mutual since v3, see below). That rule lives in the DATABASE, not the
   client: `enforce_group_creator_manages` (any member may add people THEY follow and rename; only
   the creator removes others) and a new `enforce_group_insert` trigger (same check at create).
   Role-sim verified in rolled-back transactions: unfollowed add refused, followed add allowed,
@@ -3526,9 +3526,10 @@ tab", then: "anyone can add people, but only people that are friends. It should 
   (`localChangeAt`); photo signing is not cancelled by the 4s refetch; a failed send deletes the
   uploaded photo; rename/share check the row came back; `leave_group` counts only live co-members;
   `enforce_group_insert` keeps member order and pins `created_by`.
-  **Left for Mo (product call):** "people you follow" includes PUBLIC accounts you followed
-  one-tap with no approval, so anyone can add any public user to a group. Snapchat-style
-  "friends" would be a MUTUAL follow — a one-line trigger change if Mo wants it.
+  **DECIDED (Mo, Dec 20): you can only add FRIENDS — people you follow who follow you back**
+  (migration `group_chats_v3_mutual`, both follow rows accepted). A one-way follow of a public
+  account is one tap with no approval, so it let anyone add any public user to a group. Enforced in
+  both triggers; `addablePeople` offers following ∩ followers. pw_groupchat 6c2/8a red-proofed.
 - Guard: `pw_groupchat` (now 35 checks, incl. 1d just-added group listed, 6f-6h only the delta is
   sent and the server's list wins — red-proofed by restoring the whole-list PATCH: 3 failures;
   original 30 checks: inbox row + unread, bubbles, send writes and survives refetch,

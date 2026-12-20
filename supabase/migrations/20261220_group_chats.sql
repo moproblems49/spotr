@@ -223,3 +223,8 @@ grant execute on function public.leave_group(uuid) to authenticated;
 -- (f) group_inbox() also returns name/description/created_by/member_ids so a group you were just
 --     added to appears before the next full refresh.
 -- Full text: see the migration `group_chats_v2_audit` in the Supabase migration history.
+
+-- ── group_chats_v3_mutual (applied Dec 20 2026) ─────────────────────────────────────────────
+-- Mo's call: only people you FOLLOW EACH OTHER with can be added (create or add). Both
+-- enforce_group_creator_manages and enforce_group_insert now require accepted follows in BOTH
+-- directions: 'You can only add people who follow you back'. Full text in the migration history.

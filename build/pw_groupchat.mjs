@@ -17,6 +17,7 @@ const ME  = "11111111-1111-4111-8111-111111111111";
 const PAL = "22222222-2222-4222-8222-222222222222"; // I follow them, in the group
 const NEW = "33333333-3333-4333-8333-333333333333"; // I follow them, NOT in the group
 const STR = "44444444-4444-4444-8444-444444444444"; // follows me, I do NOT follow back
+const ONE = "44444444-4444-4444-8444-444444444445"; // I follow them, they do NOT follow me back
 const BLK = "55555555-5555-4555-8555-555555555555"; // I follow them AND blocked them
 const GRP = "66666666-6666-4666-8666-666666666666";
 const P1  = "77777777-7777-4777-8777-777777777771";
@@ -111,12 +112,19 @@ await page.route("**/rest/v1/**", async r => {
     { follower_id: ME, following_id: NEW, status: "accepted" },
     { follower_id: ME, following_id: BLK, status: "accepted" },
     { follower_id: STR, following_id: ME, status: "accepted" },
+    // Mutual follows are what make someone addable (Dec 20 2026). NEW, PAL and BLK follow back;
+    // ONE is someone I follow who does NOT follow me back — never offered.
+    { follower_id: NEW, following_id: ME, status: "accepted" },
+    { follower_id: PAL, following_id: ME, status: "accepted" },
+    { follower_id: BLK, following_id: ME, status: "accepted" },
+    { follower_id: ME, following_id: ONE, status: "accepted" },
   ]);
   if (/public_profiles/.test(u)) return json(r, [
     { id: ME, username: "momo", name: "Mo", is_public: true },
     { id: PAL, username: "pally", name: "Pally Pal", is_public: true },
     { id: NEW, username: "newbie", name: "Newbie Lifter", is_public: true },
     { id: STR, username: "strang", name: "Strang", is_public: true },
+    { id: ONE, username: "oneway", name: "Oneway Olly", is_public: true },
     { id: BLK, username: "blocky", name: "Blocky", is_public: true },
   ]);
   if (/\/rest\/v1\/profiles/.test(u)) return json(r, [{ id: ME, username: "momo", name: "Mo", unit: "lbs", is_public: true, seen_onboarding: true, theme: "dark" }]);
@@ -197,6 +205,7 @@ await page.waitForTimeout(500);
 const pick = await text("[data-add-people]");
 check("6b. someone I follow who isn't in the group is offered", /Newbie Lifter/.test(pick), pick);
 check("6c. a follower I don't follow back is NOT offered", !/Strang/.test(pick), pick);
+check("6c2. someone I follow who doesn't follow me back is NOT offered", !/Oneway/.test(pick), pick);
 check("6d. someone I blocked is NOT offered", !/Blocky/.test(pick), pick);
 check("6e. a current member is NOT offered again", !/Pally Pal/.test(pick), pick);
 await page.locator('[data-person="newbie"]').click();
@@ -225,7 +234,7 @@ await page.waitForTimeout(400);
 await page.locator("[data-new-group-row]").click();
 await page.waitForTimeout(400);
 const ng = await text("[data-new-group]");
-check("8a. New group offers only people I follow", /Newbie Lifter/.test(ng) && !/Strang/.test(ng) && !/Blocky/.test(ng), ng);
+check("8a. New group offers only mutual follows", /Newbie Lifter/.test(ng) && !/Strang/.test(ng) && !/Blocky/.test(ng) && !/Oneway/.test(ng), ng);
 await page.locator('[data-new-group] [data-person="newbie"]').click();
 await page.locator("[data-create-group]").click();
 await page.waitForTimeout(1200);

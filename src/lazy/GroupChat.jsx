@@ -65,14 +65,17 @@ function fmtMsgTime(ts) {
   return d.toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
-// People I can add to a group: accepted follows, not blocked, not already in it. The server
-// enforces exactly this, so the picker only ever offers people the write will accept.
+// People I can add to a group: we FOLLOW EACH OTHER (both accepted), not blocked, not already in
+// it (Mo, Dec 20 2026: Snapchat-style "friends" — a one-way follow of a public account is one tap
+// with no approval, so it let anyone add any public user). The server enforces exactly this, so
+// the picker only ever offers people the write will accept.
 export function addablePeople(store, currentUserId, exclude = []) {
   const meU = (store.users || []).find(u => u.id === currentUserId);
   const blocked = store.blockedUsers || [];
   const skip = new Set([currentUserId, ...exclude]);
+  const followsMe = new Set(meU?.followers || []);
   return (meU?.following || [])
-    .filter(id => !skip.has(id) && !blocked.includes(id))
+    .filter(id => followsMe.has(id) && !skip.has(id) && !blocked.includes(id))
     .map(id => (store.users || []).find(u => u.id === id))
     .filter(Boolean);
 }
@@ -699,9 +702,9 @@ export function PeoplePicker({ people, selected, onToggle, C }) {
   }, [people, qText]);
   return (
     <div>
-      <input value={qText} onChange={e => setQText(e.target.value)} placeholder="Search people you follow…" aria-label="Search people"
+      <input value={qText} onChange={e => setQText(e.target.value)} placeholder="Search friends…" aria-label="Search people"
         style={{ width:"100%", boxSizing:"border-box", padding:"10px 14px", borderRadius:12, border:`1px solid ${C.border}`, background:C.surface, color:C.text, fontSize:15, outline:"none", fontFamily:F, marginBottom:8 }}/>
-      {people.length === 0 && <div style={{ padding:"18px 6px", color:C.sub, fontSize:13, lineHeight:1.5 }}>You can only add people you follow. Follow someone in Discover first.</div>}
+      {people.length === 0 && <div style={{ padding:"18px 6px", color:C.sub, fontSize:13, lineHeight:1.5 }}>You can add people who follow you back. When you and someone follow each other, they'll show up here.</div>}
       {list.map(u => {
         const on = selected.includes(u.id);
         return (
@@ -724,7 +727,7 @@ export function PeoplePicker({ people, selected, onToggle, C }) {
 
 function errText(e, fallback) {
   const msg = String(e?.message || "");
-  if (/only add people you follow/i.test(msg)) return "You can only add people you follow";
+  if (/only add people/i.test(msg)) return "You can only add people who follow you back";
   if (/can't add that person/i.test(msg)) return "You can't add that person";
   if (/remove other members|creator can remove/i.test(msg)) return "Only the group's creator can remove people";
   return fallback;
@@ -913,7 +916,7 @@ export function NewGroupView({ store, setStore, currentUserId, token, C, onCance
       </div>
       <input value={name} onChange={e => setName(e.target.value.slice(0, 60))} placeholder={defaultName ? `Group name (${defaultName})` : "Group name"} aria-label="Group name"
         style={{ width:"100%", boxSizing:"border-box", padding:"11px 14px", borderRadius:12, border:`1px solid ${C.border}`, background:C.surface, color:C.text, fontSize:15, outline:"none", fontFamily:F, marginBottom:12 }}/>
-      <div style={{ fontSize:11, fontWeight:700, letterSpacing:1, color:C.sub, marginBottom:6 }}>ADD PEOPLE YOU FOLLOW</div>
+      <div style={{ fontSize:11, fontWeight:700, letterSpacing:1, color:C.sub, marginBottom:6 }}>ADD FRIENDS (YOU FOLLOW EACH OTHER)</div>
       <PeoplePicker people={people} selected={picked} onToggle={id => setPicked(p => p.includes(id) ? p.filter(x => x !== id) : [...p, id])} C={C}/>
     </div>
   );

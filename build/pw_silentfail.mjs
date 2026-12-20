@@ -81,8 +81,8 @@ async function makePage({ groupsRefused = true, groupsOffline = false, programsR
       if (groupsRefused) return r.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ code: "42501", message: "refused" }) });
       return J("left");
     }
-    // New group offers only people I follow, so the fixture follows PAL.
-    if (/\/rest\/v1\/follows/.test(u) && m === "GET") return J([{ follower_id: ME, following_id: PAL, status: "accepted" }]);
+    // New group offers only mutual follows, so the fixture and PAL follow each other.
+    if (/\/rest\/v1\/follows/.test(u) && m === "GET") return J([{ follower_id: ME, following_id: PAL, status: "accepted" }, { follower_id: PAL, following_id: ME, status: "accepted" }]);
     if (/public_profiles/.test(u)) return J([{ id: ME, username: "momo", name: "Mo" }, { id: PAL, username: "pally", name: "Pally" }]);
     if (/\/rest\/v1\/groups/.test(u) && (m === "POST" || m === "PATCH")) {
       if (m === "PATCH") attempted.groupPatch++; else attempted.groupPost++;
