@@ -125,6 +125,8 @@ const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromi
   });
   await page.route("**/rest/v1/**", r => {
     const u = r.request().url(), m = r.request().method();
+    if (/\/rpc\/group_inbox/.test(u))
+      return r.fulfill({ status:200, contentType:"application/json", body: JSON.stringify([{ group_id: GID, name: "Seshd Crew", description:"", created_by: ME, member_ids:[ME], unread: 0, muted: false }]) });
     if (/\/rest\/v1\/groups\?/.test(u))
       return r.fulfill({ status:200, contentType:"application/json",
         body: JSON.stringify([{ id: GID, name: "Seshd Crew", description:"", icon:"🏋️", created_by: ME, member_ids:[ME] }]) });
@@ -197,6 +199,8 @@ const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromi
     // THE POINT OF THIS SECTION: the row delete is rejected by the server (RLS-style 403).
     if (m === "DELETE" && /\/rest\/v1\/group_posts/.test(u))
       return r.fulfill({ status:403, contentType:"application/json", body: JSON.stringify({ message: "denied" }) });
+    if (/\/rpc\/group_inbox/.test(u))
+      return r.fulfill({ status:200, contentType:"application/json", body: JSON.stringify([{ group_id: GID, name: "Seshd Crew", description:"", created_by: ME, member_ids:[ME], unread: 0, muted: false }]) });
     if (/\/rest\/v1\/groups\?/.test(u))
       return J([{ id: GID, name: "Seshd Crew", description:"", icon:"🏋️", created_by: ME, member_ids:[ME] }]);
     if (/\/rest\/v1\/(public_)?profiles\?/.test(u))

@@ -3528,6 +3528,33 @@ tab", then: "anyone can add people, but only people that are friends. It should 
   (migration `group_chats_v3_mutual`, both follow rows accepted). A one-way follow of a public
   account is one tap with no approval, so it let anyone add any public user to a group. Enforced in
   both triggers; `addablePeople` offers following ∩ followers. pw_groupchat 6c2/8a red-proofed.
+- **★ SECOND AUDIT (Dec 21, two cold-context Opus agents) FOUND ONE HIGH AND SEVERAL REAL ONES.**
+  (1) **The creator could hand the group to ANYONE** — the trigger only stopped a `created_by`
+  change by a NON-creator, so `update groups set created_by=<stranger>` gave a non-member, non-friend
+  read access, posting, kicking and delete rights (proven by probe). Migration `group_chats_v4_creator_lock`:
+  the creator may change `created_by` only while LEAVING and only to a remaining member, and any
+  signed-in edit must leave the creator inside `member_ids` (the delete-account handover still
+  passes: it removes the leaver and names a member). Same migration: `group_post_insert_guard` now
+  also runs on UPDATE of reply_to/group_id, so an edit cannot quote another group's message.
+  (2) **Legacy rows held `reactions = []`**; jsonb `||` APPENDS to an array, so every reaction on
+  them vanished. `group_chats_v5_reactions_object` normalised them, added a CHECK that reactions is
+  an object, and the RPC coerces; the client ignores a non-object too. (3) **Your own workout card
+  was unreadable on dark themes** (HrStat/trophy paint C.red/C.sub/C.gold on the near-white
+  C.primary bubble: 1.5-2.6:1) — it sits on a C.surface tile now. (4) `GroupChatView` had no `key`,
+  so a group push opened over another group reused its draft/reply/read-marker; keyed now. (5) A
+  removed/deleted group stayed in the inbox until a full refresh: `group_inbox` is authoritative
+  and prunes `store.groups` (a group created on this phone after the request began is kept, and a
+  reply with any row lacking a uuid is ignored). **This made four suites' stubs lie**: their
+  catch-all answered `group_inbox` with `[]` or `[{}]`, so the prune removed every group — a stub
+  that RPC-answers with an empty default cannot model an authoritative list; model the RPC.
+  (6) A photo send whose reply was lost but whose row landed deleted the live photo: sends mint the
+  id client-side and check before deleting. (7) Re-sharing a workout already in the group silently
+  rewrote the old message's caption (the client_id upsert): it jumps to the existing one now.
+  Smaller: group push routing clears overlays first; long-press swallows the follow-up click;
+  rename restores a cleared name; mute refreshes the badge; temp photos are never "signed"; the
+  draft survives opening a member's profile; the header's label names the group.
+  **Accepted, not changed:** someone who blocked a member can still be added and can read that
+  member's messages server-side (the client hides people you blocked, WhatsApp-style).
 - Guard: `pw_groupchat` (now 35 checks, incl. 1d just-added group listed, 6f-6h only the delta is
   sent and the server's list wins — red-proofed by restoring the whole-list PATCH: 3 failures;
   original 30 checks: inbox row + unread, bubbles, send writes and survives refetch,

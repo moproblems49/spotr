@@ -20,6 +20,7 @@ import {
   asUuidOrNull, SharedPostLink, safeMediaSrc, SHOW_WORKOUT_KCAL,
 } from "../App.jsx";
 
+const _groupDrafts = new Map();
 export const GROUP_REACTIONS = ["🔥", "💪", "👏", "🏆", "😂", "❤️"];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -208,7 +209,7 @@ function useSignedImages(posts, token) {
 // Long-press helper: 420ms hold opens the action sheet. Moving more than 10px is a scroll, not a
 // hold. Every gesture with an onTouchEnd also handles onTouchCancel (the stuck-swipe rule).
 function useLongPress(onLong) {
-  const t = useRef(null), start = useRef(null), fired = useRef(false);
+  const t = useRef(null), start = useRef(null), fired = useRef(false), swallowUntil = useRef(0);
   const clear = () => { if (t.current) { clearTimeout(t.current); t.current = null; } };
   return {
     onTouchStart: (e) => {
@@ -220,7 +221,10 @@ function useLongPress(onLong) {
       const p = e.touches?.[0];
       if (p && start.current && (Math.abs(p.clientX - start.current.x) > 10 || Math.abs(p.clientY - start.current.y) > 10)) clear();
     },
-    onTouchEnd: (e) => { clear(); if (fired.current) e.preventDefault?.(); },
+    // React's touch listeners are passive, so preventDefault cannot stop the click that follows a
+    // hold. Swallow clicks inside the bubble for 450ms after a long-press instead.
+    onTouchEnd: () => { clear(); if (fired.current) swallowUntil.current = Date.now() + 450; },
+    onClickCapture: (e) => { if (Date.now() < swallowUntil.current) { e.stopPropagation(); e.preventDefault(); } },
     onTouchCancel: () => { clear(); },
     onContextMenu: (e) => { e.preventDefault(); onLong(); },
   };
@@ -231,8 +235,10 @@ function Bubble({ m, mine, author, showAuthor, showAvatar, C, imgSrc, replyTo, r
   const ink = mine ? C.onPrimary : C.text;
   const bg = mine ? C.primary : (C.card || C.tabBg || C.surface);
   const counts = {};
-  for (const v of Object.values(m.reactions || {})) if (typeof v === "string") counts[v] = (counts[v] || 0) + 1;
-  const myReaction = (m.reactions || {})[currentUserId];
+  // A legacy row can hold reactions as a JSON array; treat anything that is not a plain object as none.
+  const rx = m.reactions && typeof m.reactions === "object" && !Array.isArray(m.reactions) ? m.reactions : {};
+  for (const v of Object.values(rx)) if (typeof v === "string") counts[v] = (counts[v] || 0) + 1;
+  const myReaction = rx[currentUserId];
   const hasText = !!String(m.caption || "").trim();
   return (
     <div data-group-msg={m.id} style={{ display:"flex", justifyContent: mine ? "flex-end" : "flex-start", gap:8, alignItems:"flex-end" }}>
@@ -259,7 +265,11 @@ function Bubble({ m, mine, author, showAuthor, showAvatar, C, imgSrc, replyTo, r
               ? <img src={safeMediaSrc(imgSrc)} alt="" loading="lazy" decoding="async" style={{ display:"block", width:"100%", maxWidth:260, maxHeight:320, objectFit:"cover", borderRadius:12, marginBottom: hasText ? 6 : 0 }}/>
               : <div style={{ width:220, height:160, borderRadius:12, background:C.divider, marginBottom: hasText ? 6 : 0 }}/>
           )}
-          {m.workout && <WorkoutBubble w={m.workout} C={C} ink={ink}/>}
+          {m.workout && (mine
+            // ★ Your own bubble is C.primary (near-white on dark themes); HrStat and the PR trophy
+            // paint C.red/C.sub/C.gold, measured 1.5-2.6:1 there. The card sits on its own surface tile.
+            ? <div style={{ background:C.surface, borderRadius:12, padding:"8px 10px", margin:"-2px -6px" }}><WorkoutBubble w={m.workout} C={C} ink={C.text}/></div>
+            : <WorkoutBubble w={m.workout} C={C} ink={ink}/>)}
           {hasText && (
             <div style={{ marginTop: m.workout ? 8 : 0, padding: m.image_url && !m.workout ? "2px 8px 4px" : 0 }}>
               <SharedPostLink text={m.caption} C={C} ink={ink} tile={mine ? "rgba(255,255,255,0.16)" : (C.bg || "transparent")}/>
@@ -286,7 +296,9 @@ function Bubble({ m, mine, author, showAuthor, showAvatar, C, imgSrc, replyTo, r
 export function GroupChatView({ groupId, store, setStore, currentUserId, token, C, onBack, onRead, onOpenProfile }) {
   const g = (store.groups || []).find(x => x.id === groupId);
   const [msgs, setMsgs] = useState(null);      // ascending; null = loading
-  const [draft, setDraft] = useState("");
+  // Typed text survives leaving the chat (opening a member's profile closes it) for this app run.
+  const [draft, setDraft] = useState(() => _groupDrafts.get(groupId) || "");
+  useEffect(() => { if (draft) _groupDrafts.set(groupId, draft); else _groupDrafts.delete(groupId); }, [draft, groupId]);
   const [img, setImg] = useState(null);         // data URL of a picked photo
   const [sending, setSending] = useState(false);
   const [replyTo, setReplyTo] = useState(null);
@@ -308,7 +320,9 @@ export function GroupChatView({ groupId, store, setStore, currentUserId, token, 
   const touch = () => { localChangeAt.current = Date.now(); };
   const blocked = store.blockedUsers || [];
   const userById = useCallback((id) => (store.users || []).find(u => u.id === id), [store.users]);
-  const resolveImg = useSignedImages(msgs || [], token);
+  // Temp rows carry image_url "local" (a preview, not a storage path) and are never signed.
+  const signable = useMemo(() => (msgs || []).filter(x => !x._tmp), [msgs]);
+  const resolveImg = useSignedImages(signable, token);
 
   const load = useCallback(async () => {
     if (!UUID_RE.test(String(groupId))) { setMsgs([]); return; }
@@ -360,13 +374,17 @@ export function GroupChatView({ groupId, store, setStore, currentUserId, token, 
     const pickedImg = img;
     setDraft(""); setImg(null); setReplyTo(null);
     let imageUrl = null;
+    // ★ A client-minted id lets a failed send ask "did it land anyway?" before deleting the photo.
+    // A POST can time out after the row was written; deleting the file then left a live message
+    // pointing at a deleted image for every member.
+    const newId = asUuidOrNull(globalThis.crypto?.randomUUID?.()) || null;
     try {
       if (pickedImg) {
         imageUrl = await uploadGroupImage(pickedImg, tokNow(token), groupId);
         if (!imageUrl) throw new Error("upload failed");
       }
       const res = await q("group_posts", { method:"POST", body: JSON.stringify({
-        group_id: groupId, user_id: currentUserId, type: pickedImg ? "photo" : "text", caption: text,
+        ...(newId ? { id: newId } : {}), group_id: groupId, user_id: currentUserId, type: pickedImg ? "photo" : "text", caption: text,
         image_url: imageUrl, ...(reply?.id && UUID_RE.test(reply.id) ? { reply_to: reply.id } : {}) }) }, token);
       const row = Array.isArray(res) ? res[0] : res;
       if (!row) throw new Error("no row");
@@ -378,6 +396,17 @@ export function GroupChatView({ groupId, store, setStore, currentUserId, token, 
       });
       haptic("light");
     } catch (e) {
+      // Did the row land even though the reply failed? Then it was sent: keep it and its photo.
+      if (newId) {
+        const landed = await q(`group_posts?id=eq.${newId}&select=*`, {}, token).catch(() => null);
+        const row = Array.isArray(landed) ? landed[0] : null;
+        if (row) {
+          touch();
+          setMsgs(m => (m || []).filter(x => x.id !== row.id).map(x => x.id === tmp.id ? { ...row, _localImage: pickedImg || undefined } : x));
+          setSending(false);
+          return;
+        }
+      }
       // The photo uploaded but the message did not: remove the orphaned file.
       if (imageUrl) deleteGroupImage(imageUrl, tokNow(token));
       touch();
@@ -397,7 +426,7 @@ export function GroupChatView({ groupId, store, setStore, currentUserId, token, 
     setMsgs(list => (list || []).map(x => x.id === m.id ? { ...x, reactions: next } : x));
     try {
       const r = await rpcR("react_group_post", { p_post: m.id, p_emoji: emoji }, token);
-      if (r && typeof r === "object") setMsgs(list => (list || []).map(x => x.id === m.id ? { ...x, reactions: r } : x));
+      if (r && typeof r === "object" && !Array.isArray(r)) setMsgs(list => (list || []).map(x => x.id === m.id ? { ...x, reactions: r } : x));
     } catch (e) {
       setMsgs(list => (list || []).map(x => x.id === m.id ? { ...x, reactions: prev } : x));
       toast("Couldn't save reaction", "error");
@@ -437,6 +466,13 @@ export function GroupChatView({ groupId, store, setStore, currentUserId, token, 
     const workoutData = postWorkoutPayload(sess.exercises, store.prs, sess.prNames || null, sess.unit || "lbs");
     const gcid = asUuidOrNull(sess.sid);
     try {
+      // Already shared here (usually from the finish sheet)? An upsert would silently rewrite that
+      // old message's caption. Jump to it instead.
+      if (gcid) {
+        const had = await q(`group_posts?group_id=eq.${groupId}&client_id=eq.${gcid}&select=id`, {}, token).catch(() => null);
+        const hit = Array.isArray(had) ? had[0] : null;
+        if (hit) { jumpTo(hit.id); toast("You already shared this workout here", "info"); return; }
+      }
       const res = await q(`group_posts${gcid ? "?on_conflict=group_id,client_id" : ""}`, {
         method:"POST", headers_extra: gcid ? { Prefer:"resolution=merge-duplicates,return=representation" } : undefined,
         body: JSON.stringify({ group_id: groupId, user_id: currentUserId, type:"workout", caption: caption.trim(), ...(gcid ? { client_id: gcid } : {}),
@@ -493,7 +529,7 @@ export function GroupChatView({ groupId, store, setStore, currentUserId, token, 
     <div style={{ flex:1, display:"flex", flexDirection:"column", minHeight:0, paddingBottom:"var(--seshd-kb, 0px)", transition:"padding-bottom 250ms cubic-bezier(0.32, 0.72, 0, 1)" }}>
       <div style={{ display:"flex", alignItems:"center", gap:10, padding:"calc(env(safe-area-inset-top) + 10px) 14px 10px", borderBottom:`1px solid ${C.divider}`, flexShrink:0 }}>
         <button onClick={onBack} aria-label="Back" style={{ fontSize:20, color:C.text, background:"none", border:"none", cursor:"pointer", padding:"12px 14px 12px 6px" }}>‹</button>
-        <button onClick={() => setShowInfo(true)} aria-label="Group info" data-group-header
+        <button onClick={() => setShowInfo(true)} aria-label={`${g.name || "Group"}, group info`} data-group-header
           style={{ flex:1, minWidth:0, display:"flex", alignItems:"center", gap:10, background:"none", border:"none", padding:0, cursor:"pointer", textAlign:"left", fontFamily:F }}>
           <GroupAvatar group={g} store={store} currentUserId={currentUserId} size={34} C={C}/>
           <div style={{ minWidth:0 }}>
@@ -636,7 +672,7 @@ export function GroupChatView({ groupId, store, setStore, currentUserId, token, 
 
       <WorkoutPicker open={showWorkoutPicker} onClose={() => setShowWorkoutPicker(false)} store={store} C={C} onPick={shareWorkout}/>
       <GroupInfoSheet open={showInfo} onClose={() => setShowInfo(false)} g={g} store={store} setStore={setStore}
-        currentUserId={currentUserId} token={token} C={C} onOpenProfile={onOpenProfile} onLeft={onBack}/>
+        currentUserId={currentUserId} token={token} C={C} onOpenProfile={onOpenProfile} onLeft={onBack} onMuteChange={onRead}/>
     </div>
   );
 }
@@ -733,7 +769,7 @@ function errText(e, fallback) {
   return fallback;
 }
 
-function GroupInfoSheet({ open, onClose, g, store, setStore, currentUserId, token, C, onOpenProfile, onLeft }) {
+function GroupInfoSheet({ open, onClose, g, store, setStore, currentUserId, token, C, onOpenProfile, onLeft, onMuteChange }) {
   const [name, setName] = useState(g.name || "");
   const [adding, setAdding] = useState(false);
   const [picked, setPicked] = useState([]);
@@ -752,7 +788,8 @@ function GroupInfoSheet({ open, onClose, g, store, setStore, currentUserId, toke
 
   async function rename() {
     const n = name.trim();
-    if (!n || n === g.name) return;
+    if (!n) { setName(g.name || ""); return; }
+    if (n === g.name) return;
     const before = g.name;
     setGroup({ name: n });
     try {
@@ -792,6 +829,7 @@ function GroupInfoSheet({ open, onClose, g, store, setStore, currentUserId, toke
     try {
       await q(`group_member_state?on_conflict=group_id,user_id`, { method:"POST", headers_extra:{ Prefer:"resolution=merge-duplicates,return=minimal" },
         body: JSON.stringify({ group_id: g.id, user_id: currentUserId, muted: v }) }, token);
+      onMuteChange?.();
     } catch (e) { setMuted(!v); toast("Couldn't change notifications — check connection", "error"); }
   }
   async function deleteGroup() {
@@ -895,7 +933,7 @@ export function NewGroupView({ store, setStore, currentUserId, token, C, onCance
       const rows = await q("groups", { method:"POST", body: JSON.stringify({ name: finalName, description:"", created_by: currentUserId, member_ids: [currentUserId, ...picked], icon:"🏋️" }) }, token);
       const row = Array.isArray(rows) ? rows[0] : rows;
       if (!row?.id) throw new Error("no row");
-      const grp = { id: row.id, name: row.name, description: row.description || "", icon: row.icon || "🏋️", createdBy: row.created_by, members: row.member_ids || [] };
+      const grp = { id: row.id, name: row.name, description: row.description || "", icon: row.icon || "🏋️", createdBy: row.created_by, members: row.member_ids || [], _localAt: Date.now() };
       setStore(p => ({ ...p, groups: [...(p.groups || []).filter(x => x.id !== grp.id), grp] }));
       rpcR("mark_group_read", { p_group: grp.id }, token).catch(() => {});
       onCreated(grp.id);

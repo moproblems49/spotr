@@ -29,6 +29,7 @@ async function boot(withWorkout) {
   await page.route("**/rest/v1/**", r => {
     const u = r.request().url();
     const J = b => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(b) });
+    if (/\/rpc\/group_inbox/.test(u)) return J(groups.map(g => ({ group_id: g.id, name: g.name, description: g.description || "", created_by: g.created_by, member_ids: g.member_ids, unread: 0, muted: false })));
     if (r.request().method() !== "GET") return J([{}]);
     if (/\/rest\/v1\/(public_)?profiles\?/.test(u)) return J([{ id: ME, username: "momo", name: "Mo", unit: "lbs", theme: "dark", seen_onboarding: true }]);
     if (/\/rest\/v1\/groups\?/.test(u)) return J(groups);

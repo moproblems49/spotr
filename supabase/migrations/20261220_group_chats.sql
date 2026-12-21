@@ -228,3 +228,19 @@ grant execute on function public.leave_group(uuid) to authenticated;
 -- Mo's call: only people you FOLLOW EACH OTHER with can be added (create or add). Both
 -- enforce_group_creator_manages and enforce_group_insert now require accepted follows in BOTH
 -- directions: 'You can only add people who follow you back'. Full text in the migration history.
+
+-- ============================================================================================
+-- group_chats_v4_creator_lock (Dec 21 2026, applied live): the creator may change created_by only
+-- while leaving and only to a remaining member; every signed-in edit keeps the creator a member;
+-- the reply_to guard also runs on UPDATE.  (Full function text: see the live definition of
+-- public.enforce_group_creator_manages — the v4 body adds the `elsif new.created_by is distinct
+-- from old.created_by` branch and the final "creator must stay a member" check.)
+drop trigger if exists trg_group_post_insert_guard on public.group_posts;
+create trigger trg_group_post_insert_guard before insert or update of reply_to, group_id on public.group_posts
+  for each row execute function group_post_insert_guard();
+
+-- group_chats_v5_reactions_object (Dec 21 2026, applied live)
+update public.group_posts set reactions = '{}'::jsonb where reactions is not null and jsonb_typeof(reactions) <> 'object';
+alter table public.group_posts alter column reactions set default '{}'::jsonb;
+alter table public.group_posts add constraint group_posts_reactions_object check (reactions is null or jsonb_typeof(reactions) = 'object');
+-- react_group_post now coerces a non-object reactions value to '{}' before || / -.

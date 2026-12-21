@@ -1,4 +1,4 @@
-// v178091717162
+// v178091717163
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -20203,7 +20203,7 @@ function AppInner() {
                 break;
               case "group":
                 // Open Messages underneath, so Back from the group lands on the inbox.
-                if (data.groupId && POST_ID_RE.test(String(data.groupId))) { setShowMessages(true); presentGroupChat(String(data.groupId)); }
+                if (data.groupId && POST_ID_RE.test(String(data.groupId))) { dismissOverlays(); setShowActivity(false); setShowMessages(true); presentGroupChat(String(data.groupId)); }
                 break;
               case "follows":
                 if (data.followerId) presentProfile(data.followerId);
@@ -24767,7 +24767,7 @@ function AppInner() {
           <EdgeSwipeBack onBack={() => { setChatGroupId(null); refreshMsgUnread(); }}
             style={{ background:C.bg, height:"100%", maxWidth:480, margin:"0 auto", fontFamily:F, display:"flex", flexDirection:"column", color:C.text }}>
             <Suspense fallback={null}>
-              <GroupChatView groupId={chatGroupId} store={store} setStore={setStore} currentUserId={currentUserId} token={tokenRef.current} C={C}
+              <GroupChatView key={chatGroupId} groupId={chatGroupId} store={store} setStore={setStore} currentUserId={currentUserId} token={tokenRef.current} C={C}
                 onBack={() => { setChatGroupId(null); refreshMsgUnread(); }} onRead={refreshMsgUnread} onOpenProfile={presentProfile}/>
             </Suspense>
           </EdgeSwipeBack>

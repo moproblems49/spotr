@@ -67,16 +67,25 @@ export function MessagesScreen({ store, setStore, currentUserId, token, C, onBac
     } catch (e) { if (aliveRef.current) setRows(r => (r === null ? [] : r)); }
     // Groups are best-effort: a failure here must never blank the DM list.
     try {
+      const inboxStarted = Date.now();
       const gr = await sb.rpc("group_inbox", {}, token || loadSession()?.access_token);
-      if (Array.isArray(gr)) {
+      // A row without a real group id means a malformed reply: use nothing from it.
+      if (Array.isArray(gr) && gr.every(r => /^[0-9a-f-]{36}$/i.test(String(r?.group_id || r?.id || "")))) {
         _msgListCache = { ..._msgListCache, uid: currentUserId, groups: gr };
         if (aliveRef.current) setGroupRows(gr);
         // group_inbox carries the group itself, so a group you were JUST added to (or one renamed
         // elsewhere) reaches the store now instead of on the next full refresh — otherwise its
         // unread count rang the badge over an inbox with no row for it.
-        if (setStore && gr.length) setStore(p => {
+        if (setStore) setStore(p => {
           const byId = new Map((p.groups || []).map(x => [x.id, x]));
           let changed = false;
+          // group_inbox is authoritative for membership: a group you were removed from, or that was
+          // deleted, leaves the list now. A group created on this phone after the request began is
+          // kept (the reply predates it).
+          const inInbox = new Set(gr.map(r => r.group_id || r.id));
+          for (const [id, x] of byId) {
+            if (/^[0-9a-f-]{36}$/i.test(String(id)) && !inInbox.has(id) && !(x._localAt && x._localAt >= inboxStarted)) { byId.delete(id); changed = true; }
+          }
           for (const r of gr) {
             const ng = groupFromRow(r), old = byId.get(ng.id);
             if (!old || old.name !== ng.name || old.createdBy !== ng.createdBy || JSON.stringify(old.members) !== JSON.stringify(ng.members)) {

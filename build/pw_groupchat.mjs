@@ -44,6 +44,8 @@ const rpcCalls = [];
 const groupPatches = [];
 const stateWrites = [];
 const groupCreates = [];
+let dropG2 = false;
+const P3 = "77777777-7777-4777-8777-777777777773", P4 = "77777777-7777-4777-8777-777777777774";
 
 await page.addInitScript((ids) => {
   const [me, pal, nw, str, blk, grp] = ids;
@@ -68,7 +70,10 @@ await page.route("**/rest/v1/**", async r => {
     const rows = group.member_ids.includes(ME) ? [{ group_id: GRP, name: group.name, description: group.description, created_by: group.created_by,
       member_ids: group.member_ids, last_id: last.id, last_user_id: last.user_id, last_type: last.type,
       last_caption: last.caption, last_at: last.created_at, unread: others.length, muted: false }] : [];
-    rows.push({ group_id: G2, name: "Brand New Crew", description: "", created_by: PAL, member_ids: [PAL, ME],
+    // A group created during the run is a real server row, so the inbox returns it too.
+    for (const c of groupCreates) rows.push({ group_id: "99999999-9999-4999-8999-999999999999", name: c.name, description: "", created_by: c.created_by,
+      member_ids: c.member_ids, last_id: null, last_user_id: null, last_type: null, last_caption: null, last_at: null, unread: 0, muted: false });
+    if (!dropG2) rows.push({ group_id: G2, name: "Brand New Crew", description: "", created_by: PAL, member_ids: [PAL, ME],
       last_id: null, last_user_id: null, last_type: null, last_caption: null, last_at: null, unread: 0, muted: false });
     return json(r, rows);
   }
@@ -83,6 +88,7 @@ await page.route("**/rest/v1/**", async r => {
   if (/\/rpc\/react_group_post/.test(u)) {
     const b2 = body(); rpcCalls.push(["react", b2]);
     const p = posts.find(x => x.id === b2.p_post);
+    if (Array.isArray(p.reactions)) { p.reactions = [...p.reactions, { [ME]: b2.p_emoji }]; return json(r, p.reactions); }
     if (b2.p_emoji) p.reactions = { ...p.reactions, [ME]: b2.p_emoji }; else { const n = { ...p.reactions }; delete n[ME]; p.reactions = n; }
     return json(r, p.reactions);
   }
@@ -250,6 +256,56 @@ await page.waitForTimeout(1000);
 await page.locator("[data-groups-tile]").click();
 await page.waitForTimeout(900);
 check("9. the Discover Groups tile opens Messages", /MESSAGES/i.test(await text()) && await page.locator('button[aria-label="New message"]').count() === 1);
+
+// ── 10. audit fixes (Dec 21) ───────────────────────────────────────────────
+group = { ...group, member_ids: [ME, PAL] };
+posts.push(
+  { id: P3, group_id: GRP, user_id: ME, type: "workout", caption: "", image_url: null, reactions: {}, reply_to: null, created_at: ago(2),
+    workout: { name: "Push Day", duration: 3000, volume: 9000, hrSummary: { avg: 142, peak: 171 }, exercises: [{ name: "Bench Press", isPR: true, sets: [{ w: 185, r: 5 }] }] } },
+  { id: P4, group_id: GRP, user_id: PAL, type: "text", caption: "Legacy row", image_url: null, workout: null, reactions: [], reply_to: null, created_at: ago(1) });
+for (const theme of ["midnight", "dark"]) {
+  await page.addInitScript((t) => { try { const s = JSON.parse(localStorage.getItem("seshd_v1")); s.theme = t; localStorage.setItem("seshd_v1", JSON.stringify(s)); } catch (e) {} }, theme);
+  await boot();
+  await page.locator('[aria-label="Messages"]').first().click({ force: true });
+  await page.waitForTimeout(1200);
+  await page.locator(`[data-group-thread="${GRP}"]`).click();
+  await page.waitForTimeout(1500);
+  const worst = await page.evaluate((pid) => {
+    const card = document.querySelector(`[data-group-msg="${pid}"] [data-group-workout]`);
+    if (!card) return null;
+    const rgb = (c) => (c.match(/[\d.]+/g) || []).map(Number);
+    const lum = ([r, g, b]) => { const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+    const bgOf = (el) => { for (let e = el; e; e = e.parentElement) { const c = getComputedStyle(e).backgroundColor; const v = rgb(c); if (v.length >= 3 && (v[3] === undefined || v[3] > 0.5)) return v; } return [0, 0, 0]; };
+    const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+    let min = 99, what = "";
+    for (const el of card.querySelectorAll("*")) {
+      const isText = [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim());
+      const isIcon = el.tagName.toLowerCase() === "svg";
+      if (!isText && !isIcon) continue;
+      const col = isIcon ? (el.getAttribute("stroke") && el.getAttribute("stroke") !== "currentColor" ? getComputedStyle(el).stroke : getComputedStyle(el).color) : getComputedStyle(el).color;
+      const v = rgb(col); if (v.length < 3) continue;
+      const op = Number(getComputedStyle(el).opacity) || 1;
+      const r = ratio(v, bgOf(el)) * (op < 1 ? 1 : 1);
+      const need = isIcon ? 3 : 4.5;
+      if (r / need < min) { min = r / need; what = (isIcon ? "icon " : "text '" + el.textContent.trim().slice(0, 12) + "' ") + r.toFixed(2); }
+    }
+    return { min, what };
+  }, P3);
+  check(`10a[${theme}]. my own workout card's numbers and trophy clear contrast on my bubble`, !!worst && worst.min >= 1, JSON.stringify(worst));
+}
+await page.locator(`[data-group-msg="${P4}"] [data-bubble]`).dispatchEvent("contextmenu");
+await page.waitForTimeout(500);
+await page.locator('[data-react="🔥"]').click();
+await page.waitForTimeout(800);
+check("10b. reacting to a legacy row whose reactions is an array still shows the reaction", await page.locator(`[data-group-msg="${P4}"] [data-reaction-chip="🔥"]`).count() === 1);
+// Removed from G2 elsewhere: the inbox stops returning it; the store must drop it too.
+const hadG2 = await page.evaluate((g2) => (JSON.parse(localStorage.getItem("seshd_v1")).groups || []).some(x => x.id === g2), G2);
+dropG2 = true;
+// The group chat's own ‹ (the Messages screen underneath has a Back of its own, earlier in the DOM).
+await page.locator('button[aria-label="Back"]').last().click();
+await page.waitForTimeout(2500);
+const stillG2 = await page.evaluate((g2) => (JSON.parse(localStorage.getItem("seshd_v1")).groups || []).some(x => x.id === g2), G2);
+check("10c. a group the inbox no longer returns (removed/deleted) leaves the store", hadG2 && !stillG2, JSON.stringify({ hadG2, stillG2 }));
 
 await b.close();
 console.log(fails ? `\n${fails} FAILED` : "\nALL PASS");

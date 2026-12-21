@@ -72,6 +72,7 @@ async function makePage({ groupsRefused = true, groupsOffline = false, programsR
   }, [ME, groups, PROGRAM, SESSION, withSession]);
   await page.route("**/auth/v1/**", r => r.fulfill({ status: 200, contentType: "application/json",
     body: JSON.stringify({ access_token: "t", refresh_token: "r", user: { id: ME } }) }));
+  const createdHere = [];
   await page.route("**/rest/v1/**", r => {
     const req = r.request(), u = req.url(), m = req.method();
     const J = b => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(b) });
@@ -92,7 +93,7 @@ async function makePage({ groupsRefused = true, groupsOffline = false, programsR
       // suite is that the client never even LOOKED at this status.
       if (groupsRefused) return r.fulfill({ status: 403, contentType: "application/json",
         body: JSON.stringify({ code: "42501", message: "new row violates row-level security policy" }) });
-      if (m === "POST") return J([{ id: REALGID, name: "Test Crew", description: "", created_by: ME, member_ids: [ME], icon: "🏋️" }]);
+      if (m === "POST") { createdHere.push(REALGID); return J([{ id: REALGID, name: "Test Crew", description: "", created_by: ME, member_ids: [ME], icon: "🏋️" }]); }
       return J([]);
     }
     if (/\/rest\/v1\/programs/.test(u) && m === "PATCH" && programsRefused)
@@ -105,6 +106,7 @@ async function makePage({ groupsRefused = true, groupsOffline = false, programsR
     // blaming the app for a fixture gap.
     if (/\/rest\/v1\/programs\?/.test(u) && m === "GET")
       return J([{ id: PROGRAM.id, user_id: ME, name: PROGRAM.name, days: PROGRAM.days, created_at: new Date().toISOString() }]);
+    if (/\/rpc\/group_inbox/.test(u)) return J([...createdHere.map(id => ({ group_id: id, name: "Test Crew", description: "", created_by: ME, member_ids: [ME], unread: 0, muted: false })), ...groups.filter(g => (g.member_ids || g.members || []).includes(ME)).map(g => ({ group_id: g.id, name: g.name, description: g.description || "", created_by: g.createdBy || ME, member_ids: g.member_ids || g.members || [], unread: 0, muted: false }))]);
     if (/\/rest\/v1\/groups\?/.test(u) && m === "GET")
       return J(groups.map(g => ({ id: g.id, name: g.name, description: g.description || "",
         icon: g.icon || "🏋️", created_by: g.createdBy || ME, member_ids: g.member_ids || g.members || [] })));
