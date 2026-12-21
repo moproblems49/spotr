@@ -115,13 +115,11 @@ with `SET LOCAL ROLE`/`request.jwt.claims` role-sims; direct HTTPS to supabase.c
 sandbox network policy (use MCP, not curl). Vercel note: pushes to main DO deploy — a "404" on a
 policy page turned out to be pure browser cache (incognito confirmed live), don't chase deploy ghosts.
 
-**Fable 5 is back in rotation for audits and complicated work** (Mo, Aug 24) — the Aug 3 credit
-issue (three mid-audit run-outs, produced nothing each time) is resolved. Cold-context Opus agents
-had found real bugs all the way through in the interim — including two fixes that shipped inert and
-a ReferenceError that broke sharing — which is the reminder that the independence that matters in
-practice is a FRESH CONTEXT, not which model runs it. Use either; if a Fable-run audit round comes
-back empty or a run visibly fails partway through, say so plainly rather than reporting a clean
-pass, and fall back to Opus for that round.
+**NEVER USE FABLE (Mo, Dec 21 2026).** It ran out of credits mid-audit again (Aug 3 three times,
+Dec 20 once), producing nothing each time. Run every audit and every subagent on Opus. The
+independence that matters is a FRESH CONTEXT, not the model: cold-context Opus agents have found
+real bugs all the way through. If an audit agent fails partway (usage limit, error), say so plainly;
+never report a failed run as a clean pass.
 
 ## The health sweep (Mo's standing request: "run the sweep", every few days)
 A production-side check that needs no Mac and no device. It is NOT the sim battery — the battery
