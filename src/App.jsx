@@ -1,4 +1,4 @@
-// v178091717163
+// v178091717164
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -23,7 +23,7 @@ import { SortableContext, useSortable, verticalListSortingStrategy, arrayMove, s
 import { CSS } from "@dnd-kit/utilities";
 import { fmtWorkoutDuration, LBS_PER_KG, cvt, dKey, dateFromKey, dateKeyOf, devError, devWarn, freshRecovery, uid, workingDone } from "./engine/core.js";
 import { recoveryTimeHours, recoveryVerdict, computeBodyBattery, computeBodyBatteryTimeline, readRecoveryFrom } from "./engine/health.js";
-import { historySetsSummary, getExerciseSessions, topSet, calc1RM, detectDeloadNeeded, epley1RM, getLastExerciseSession, getSetPRTypes, historyMaxPRs, isOneSidedBarbell, matchesSession, postWorkoutPayload, progSetCount, progSetsReps, sessionPRNames, sessionVolume, sessionWins, suggestNextSet, weeklyLoadComparison } from "./engine/workout.js";
+import { cardSetParts, historySetsSummary, getExerciseSessions, topSet, calc1RM, detectDeloadNeeded, epley1RM, getLastExerciseSession, getSetPRTypes, historyMaxPRs, isOneSidedBarbell, matchesSession, postWorkoutPayload, progSetCount, progSetsReps, sessionPRNames, sessionVolume, sessionWins, suggestNextSet, weeklyLoadComparison } from "./engine/workout.js";
 import { setKindOf, isLiftExercise, EXERCISE_DB, exEquipment, resolveMuscle, setCustomExerciseRegistry, _exNorm, canonicalExName, getExEntry, getMuscle, suggestExerciseSubstitutes, getExerciseSecondaries, MUSCLE_REGION_MAP, _regionsFor, _cleanMuscle } from "./engine/exercises.js";
 import { weeklyMuscleVolume, muscleReadiness, STRENGTH_LEVELS, _strengthDisplayFrac, strengthScoreHistory, computeStrengthScore, muscleStrength, daysSinceMuscleTrained } from "./engine/strength.js";
 import { plateColor, calcPlatesPerSide, generateWarmupSets } from "./engine/plates.js";
@@ -718,7 +718,7 @@ async function uploadImage(base64DataUrl, token, userId) {
 // value is the storage PATH (not a public URL) — there is no public URL for a private object.
 // Viewing goes through signGroupImage() below, which mints a short-lived signed URL that the
 // same membership policy gates. Net effect: only members can upload or view a group's photos.
-export async function uploadGroupImage(base64DataUrl, token, groupId) {
+export async function uploadGroupImage(base64DataUrl, token, groupId, out = null) {
   if (!base64DataUrl || !token || !groupId) return null;
   try {
     const compressed = await compressImage(base64DataUrl);
@@ -741,6 +741,7 @@ export async function uploadGroupImage(base64DataUrl, token, groupId) {
     });
     if (!res.ok) {
       const err = await res.text().catch(() => "");
+      if (out) out.authFailed = storageAuthFailed(res.status, err);
       devWarn("uploadGroupImage storage error:", res.status, err);
       return null;
     }
@@ -751,9 +752,13 @@ export async function uploadGroupImage(base64DataUrl, token, groupId) {
   }
 }
 
+// Storage reports an expired token as a 400 whose BODY names the JWT, not as a plain 401, and it uses
+// the word "Unauthorized" for an RLS refusal too. Only the token case is worth a refresh.
+function storageAuthFailed(status, body) { return status === 401 || /jwt|exp\W{1,4}claim/i.test(String(body || "")); }
+
 // Mint a short-lived signed URL for a private group image. The storage RLS SELECT policy only
 // lets members sign, so a non-member's request 403s and returns null (image just doesn't render).
-export async function signGroupImage(path, token) {
+export async function signGroupImage(path, token, out = null) {
   if (!path || !token) return null;
   try {
     const res = await fetch(`${SUPABASE_URL}/storage/v1/object/sign/group-images/${path}`, {
@@ -761,7 +766,10 @@ export async function signGroupImage(path, token) {
       headers: { "apikey": SUPABASE_KEY, "Authorization": `Bearer ${token}`, "Content-Type": "application/json" },
       body: JSON.stringify({ expiresIn: 3600 }),
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      if (out) out.authFailed = storageAuthFailed(res.status, await res.text().catch(() => ""));
+      return null;
+    }
     const data = await res.json().catch(() => null);
     const signed = data?.signedURL || data?.signedUrl;
     return signed ? `${SUPABASE_URL}/storage/v1${signed}` : null;
@@ -814,6 +822,32 @@ function secureStore() {
   return null;
 }
 let _sessionCache; // undefined = not hydrated; null = known signed-out; object = session
+// ★ CHAT CACHES BELONG TO AN ACCOUNT. These outlive the screens that fill them, so on a shared phone
+// the next person to sign in saw the previous person's unsent text and whole DM threads. Every key
+// carries the user id, and signing out empties them all.
+export const chatCache = { drafts: new Map(), threads: new Map(), failed: new Map(), inbox: { uid: null } };
+export function clearChatCache() {
+  chatCache.drafts.clear(); chatCache.threads.clear(); chatCache.failed.clear(); chatCache.inbox = { uid: null };
+}
+// One token refresh shared by every chat call that hits an expired token. Refresh tokens are
+// single-use, so two polls refreshing at once could invalidate each other. Resolves to a usable
+// token, or null when there is nothing to refresh.
+let _chatRefresh = null;
+export async function refreshAccessToken(usedToken) {
+  const saved = loadSession();
+  if (saved?.access_token && saved.access_token !== usedToken) return saved.access_token;
+  if (!saved?.refresh_token) return null;
+  if (!_chatRefresh) {
+    _chatRefresh = sb.refreshToken(saved.refresh_token).then(fresh => {
+      // Signed out (or switched account) while this was in flight: never bring that session back.
+      if (loadSession()?.user?.id !== saved.user?.id) return null;
+      const merged = { ...saved, ...fresh };
+      saveSession(merged);
+      return merged.access_token;
+    }).finally(() => { _chatRefresh = null; });
+  }
+  return _chatRefresh;
+}
 export function loadSession() {
   if (_sessionCache !== undefined) return _sessionCache;
   try { return JSON.parse(localStorage.getItem(SESSION_STORAGE_KEY)); } catch { return null; }
@@ -9851,11 +9885,7 @@ export const PostCard = memo(function PostCard({ post, store, currentUserId, onK
                       // NAME so cards shared before Nov 28 (which printed "15×1") read right too.
                       const kind = setKindOf(ex.name);
                       if (kind !== "lift") {
-                        const big = kind === "cardio" ? (s.w > 0 ? `${s.w}` : `${s.r}`) : `${s.r}`;
-                        const bigUnit = kind === "cardio" ? (s.w > 0 ? "min" : (postUnit === "kg" ? "km" : "mi")) : "s";
-                        const tail = kind === "cardio"
-                          ? (s.w > 0 && s.r > 0 ? ` · ${s.r} ${postUnit === "kg" ? "km" : "mi"}` : "")
-                          : (s.w > 0 ? ` · +${cvt(s.w, postUnit, displayUnit)}` : "");
+                        const { big, unit: bigUnit, tail } = cardSetParts(ex.name, s, postUnit, displayUnit);
                         return (
                           <span key={j} data-set-kind={kind} style={{ fontFamily:MONO, fontVariantNumeric:"tabular-nums", lineHeight:1.3 }}>
                             <span style={{ fontSize:13, fontWeight:700, color:C.text }}>{big}</span>
@@ -16950,9 +16980,8 @@ export function ExerciseDetail({ name, store, unit, C, onClose }) {
   ), document.body);
 }
 
-// GroupsScreen moved into src/lazy/DiscoverScreen.jsx (Aug 24) — it's used exclusively from
-// there, so it and its own GroupDetail lazy-import now ship only in that already-lazy chunk
-// instead of the eager main bundle. Skeleton gained `export` above for it (calcWeeklyStreak now comes from engine/insights.js);
+// The old GroupsScreen/GroupDetail are gone: groups are chats now (src/lazy/GroupChat.jsx, reached
+// from Messages). Skeleton gained `export` above for it (calcWeeklyStreak now comes from engine/insights.js);
 // dKey now lives in src/engine/core.js and DiscoverScreen imports it from there.
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -20421,9 +20450,15 @@ function AppInner() {
       if (tok && currentUserId && !isGuest) sb.queueWrite(`profiles?id=eq.${currentUserId}`, { method:"PATCH", body: JSON.stringify({ dismissed_insights: [...(store.dismissedInsights || []), key] }) }, tok).catch(() => {});
     } catch (e) {}
   };
+  // An open chat must not outlive the account that opened it (sign-out, or a session that expired).
+  useEffect(() => {
+    if (!currentUserId) return;
+    return () => { setChatPeerId(null); setChatGroupId(null); setShowMessages(false); setMsgUnread(0); };
+  }, [currentUserId]);
   const refreshMsgUnread = useCallback(async () => {
     if (isGuest || !currentUserId) return;
-    const tok = tokenRef.current || loadSession()?.access_token;
+    // The saved session first: the chats may have refreshed it since this component last rendered.
+    const tok = loadSession()?.access_token || tokenRef.current;
     if (!tok) return;
     try {
       const rows = await sb.query(`messages?recipient_id=eq.${currentUserId}&read_at=is.null&select=id,sender_id&limit=100`, {}, tok);
@@ -20803,7 +20838,7 @@ function AppInner() {
         sb.query(`programs?user_id=eq.${currentUserId}&select=*&order=created_at.desc`, {}, tok),
         sb.query(`personal_records?user_id=eq.${currentUserId}&select=*`, {}, tok),
         fetchAllPages(`workout_history?user_id=eq.${currentUserId}&select=*&order=created_at.desc,id.desc`, tok),
-        sb.query(`groups?select=*`, {}, tok).catch(() => []),
+        sb.query(`groups?select=*`, {}, tok).catch(() => null), // null = failed: keep what we have
       ]);
       const ownRow = Array.isArray(ownRows) ? ownRows.find(p => p.id === currentUserId) : null;
       const profiles = ownRow
@@ -21160,7 +21195,8 @@ function AppInner() {
           ...(prev.currentUserId === currentUserId ? (prev.dismissedInsights || []) : []),
         ])),
         age: me?.age != null ? me.age : (prev.currentUserId === currentUserId ? prev.age : undefined),
-        groups: (groupsData||[]).map(g => ({ id:g.id, name:g.name, description:g.description, icon:g.icon||'🏋️', createdBy:g.created_by, members:g.member_ids||[] })),
+        // One failed read must not empty the list: an open group chat became "not available any more".
+        groups: !Array.isArray(groupsData) ? (prev.currentUserId === currentUserId ? (prev.groups || []) : []) : groupsData.map(g => ({ id:g.id, name:g.name, description:g.description, icon:g.icon||'🏋️', createdBy:g.created_by, members:g.member_ids||[] })),
       });
       });
       // Mark prefs as server-loaded so the save effect can start syncing local edits back — gated
@@ -21740,6 +21776,7 @@ function AppInner() {
     // would survive in memory no matter what localStorage says. Reset the state too.
     setSeenActivityCount(0);
     setDismissedActivity({});
+    clearChatCache();
     setDbReady(false);
   }
 
@@ -21846,7 +21883,8 @@ function AppInner() {
                 // future caller that forgets can't reintroduce it.
                 caption: stripProgramPlug((postData.groupCaption != null ? postData.groupCaption : postData.caption) || ""),
                 image_url: groupImage,
-                workout: postData.workout || null,
+                // group_posts has no unit column, so the card carries its own.
+                workout: postData.workout ? { ...postData.workout, unit: postData.unit || "lbs" } : null,
                 // Dedup a re-shared workout per group (unique group_id,client_id) — no duplicate.
                 ...(postData.clientId ? { client_id: postData.clientId } : {}),
               })
@@ -24755,7 +24793,7 @@ function AppInner() {
           <EdgeSwipeBack onBack={() => { setChatPeerId(null); refreshMsgUnread(); }}
             style={{ background:C.bg, height:"100%", maxWidth:480, margin:"0 auto", fontFamily:F, display:"flex", flexDirection:"column", color:C.text }}>
             <Suspense fallback={null}>
-              <ChatView peerId={chatPeerId} store={store} currentUserId={currentUserId} token={tokenRef.current} C={C}
+              <ChatView key={chatPeerId} peerId={chatPeerId} store={store} currentUserId={currentUserId} token={tokenRef.current} C={C}
                 onBack={() => { setChatPeerId(null); refreshMsgUnread(); }} onRead={refreshMsgUnread}/>
             </Suspense>
           </EdgeSwipeBack>

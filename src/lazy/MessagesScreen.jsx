@@ -3,26 +3,9 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import {
   F, DISPLAY, Icon, Avatar, Spinner, PullToRefresh, haptic, toast, sb,
-  loadSession, saveSession, reportContent, SharedPostLink, postIdInText,
+  loadSession, chatCache, reportContent, SharedPostLink, postIdInText,
 } from "../App.jsx";
-import { NewGroupView, GroupAvatar, groupPreview, groupFromRow } from "./GroupChat.jsx";
-
-// Run an authed REST query; if it fails (most often an expired access token — the documented
-// foreground-refresh race), refresh the session once and retry before giving up. Both screens
-// here poll on intervals with their own access_token prop, which can go stale mid-session.
-async function queryWithRetry(path, opts, token) {
-  const tok = token || loadSession()?.access_token;
-  try {
-    return await sb.query(path, opts, tok);
-  } catch (e) {
-    const saved = loadSession();
-    if (!saved?.refresh_token) throw e;
-    const fresh = await sb.refreshToken(saved.refresh_token);
-    const merged = { ...saved, ...fresh };
-    saveSession(merged);
-    return await sb.query(path, opts, merged.access_token);
-  }
-}
+import { NewGroupView, GroupAvatar, groupPreview, groupFromRow, q, rpcR, useStickToBottom } from "./GroupChat.jsx";
 
 function fmtMsgTime(ts) {
   const d = new Date(ts), now = new Date();
@@ -34,8 +17,9 @@ function fmtMsgTime(ts) {
 }
 
 // Per-user thread-list cache — reopening Messages shows the list instantly while the fresh
-// fetch runs, instead of a spinner.
-let _msgListCache = { uid: null, rows: null };
+// fetch runs, instead of a spinner. Lives in chatCache so signing out empties it, and a different
+// user id starts from nothing (spreading the old object relabelled one account's groups as another's).
+const inboxOf = (uid) => (chatCache.inbox.uid === uid ? chatCache.inbox : { uid });
 
 // A thread's one-line preview. A shared post's body carries a raw /p/<uuid> URL, and printing it
 // here gave the list rows like "You: A workout on Seshd http://…/p/4444…" — the chat bubble
@@ -49,29 +33,30 @@ function previewText(text) {
 }
 
 export function MessagesScreen({ store, setStore, currentUserId, token, C, onBack, onOpenChat, onOpenGroup, paused = false }) {
-  const [rows, setRows] = useState(() => (_msgListCache.uid === currentUserId ? _msgListCache.rows : null)); // null = loading
+  const [rows, setRows] = useState(() => inboxOf(currentUserId).rows || null); // null = loading
+  const [loadErr, setLoadErr] = useState(false);
   const [search, setSearch] = useState("");        // conversation filter (shown once threads grow)
   const [composeOpen, setComposeOpen] = useState(false); // pencil → people picker
   const [composeQ, setComposeQ] = useState("");
   const [newGroup, setNewGroup] = useState(false);  // compose → "New group"
   // One row per group I'm in, from group_inbox(): last message, unread count, muted.
-  const [groupRows, setGroupRows] = useState(() => (_msgListCache.uid === currentUserId ? _msgListCache.groups || [] : []));
+  const [groupRows, setGroupRows] = useState(() => inboxOf(currentUserId).groups || []);
   const aliveRef = useRef(true);
   const load = useCallback(async () => {
     const tok = token || loadSession()?.access_token;
     if (!tok) { setRows([]); return; }
     try {
-      const ms = await queryWithRetry(`messages?or=(sender_id.eq.${currentUserId},recipient_id.eq.${currentUserId})&order=created_at.desc&limit=300`, {}, tok);
-      if (Array.isArray(ms)) _msgListCache = { ..._msgListCache, uid: currentUserId, rows: ms };
-      if (aliveRef.current) setRows(Array.isArray(ms) ? ms : []);
-    } catch (e) { if (aliveRef.current) setRows(r => (r === null ? [] : r)); }
+      const ms = await q(`messages?or=(sender_id.eq.${currentUserId},recipient_id.eq.${currentUserId})&order=created_at.desc&limit=300`, {}, tok);
+      if (Array.isArray(ms)) chatCache.inbox = { ...inboxOf(currentUserId), rows: ms };
+      if (aliveRef.current) { setRows(Array.isArray(ms) ? ms : []); setLoadErr(false); }
+    } catch (e) { if (aliveRef.current) { setRows(r => (r === null ? [] : r)); setLoadErr(true); } }
     // Groups are best-effort: a failure here must never blank the DM list.
     try {
       const inboxStarted = Date.now();
-      const gr = await sb.rpc("group_inbox", {}, token || loadSession()?.access_token);
+      const gr = await rpcR("group_inbox", {}, token);
       // A row without a real group id means a malformed reply: use nothing from it.
       if (Array.isArray(gr) && gr.every(r => /^[0-9a-f-]{36}$/i.test(String(r?.group_id || r?.id || "")))) {
-        _msgListCache = { ..._msgListCache, uid: currentUserId, groups: gr };
+        chatCache.inbox = { ...inboxOf(currentUserId), groups: gr };
         if (aliveRef.current) setGroupRows(gr);
         // group_inbox carries the group itself, so a group you were JUST added to (or one renamed
         // elsewhere) reaches the store now instead of on the next full refresh — otherwise its
@@ -227,14 +212,17 @@ export function MessagesScreen({ store, setStore, currentUserId, token, C, onBac
         {showSearch && search.trim() && filteredThreads.length === 0 && (
           <div style={{ padding:"20px 24px", textAlign:"center", color:C.sub, fontSize:13 }}>No conversations match.</div>
         )}
-        {rows !== null && threads.length === 0 && friends.length === 0 && (
+        {loadErr && threads.length === 0 && (
+          <div style={{ padding:"26px 24px 6px", textAlign:"center", color:C.sub, fontSize:13 }}>Couldn't load messages. Pull down to try again.</div>
+        )}
+        {rows !== null && !loadErr && threads.length === 0 && friends.length === 0 && (
           <div style={{ padding:"48px 24px", textAlign:"center", color:C.sub, fontSize:13, lineHeight:1.6 }}>
             <div style={{ marginBottom:12, display:"flex", justifyContent:"center" }}><Icon name="users" size={36} color={C.sub}/></div>
             <div style={{ fontSize:15, fontWeight:700, color:C.text, marginBottom:6 }}>No messages yet</div>
             Follow some lifters in Discover, then message them from here or their profile.
           </div>
         )}
-        {rows !== null && threads.length === 0 && friends.length > 0 && (
+        {rows !== null && !loadErr && threads.length === 0 && friends.length > 0 && (
           <div style={{ padding:"26px 24px 6px", textAlign:"center", color:C.sub, fontSize:13, lineHeight:1.6 }}>
             <div style={{ fontSize:15, fontWeight:700, color:C.text, marginBottom:4 }}>No messages yet</div>
             Start one with someone you follow.
@@ -245,7 +233,7 @@ export function MessagesScreen({ store, setStore, currentUserId, token, C, onBac
             const g = t.g, r = t.row, unread = t.unread > 0;
             const who = r.last_user_id === currentUserId ? "You: "
               : r.last_user_id ? `${(((store.users || []).find(x => x.id === r.last_user_id)?.name) || "Someone").split(" ")[0]}: ` : "";
-            const prev = r.last_id ? groupPreview(r) : `${(g.members || []).length} member${(g.members || []).length === 1 ? "" : "s"} · say hi`;
+            const prev = r.last_id ? groupPreview(r) : `${(g.members || []).length} member${(g.members || []).length === 1 ? "" : "s"}${r.group_id ? " · say hi" : ""}`; // "say hi" only once the server has said it is empty
             return (
               <div key={t.key} data-group-thread={g.id} onClick={() => onOpenGroup && onOpenGroup(g.id)} style={{ display:"flex", alignItems:"center", gap:12, padding:"12px 14px", cursor:"pointer", borderBottom:`1px solid ${C.divider}` }}>
                 <GroupAvatar group={g} store={store} currentUserId={currentUserId} size={46} C={C}/>
@@ -305,10 +293,19 @@ export function MessagesScreen({ store, setStore, currentUserId, token, C, onBac
 
 // Per-peer thread cache — reopening a chat shows the conversation instantly while the
 // fresh fetch runs, instead of a spinner.
-const _chatThreadCache = {};
+// Keyed by BOTH people and emptied on sign-out (chatCache): by peer alone, the next account on a
+// shared phone opened this chat onto the previous person's private thread.
 export function ChatView({ peerId, store, currentUserId, token, C, onBack, onRead }) {
-  const [msgs, setMsgs] = useState(() => _chatThreadCache[peerId] || null);
-  const [draft, setDraft] = useState("");
+  const cacheKey = `${currentUserId}:dm:${peerId}`;
+  const [msgs, setMsgs] = useState(() => chatCache.threads.get(cacheKey) || null);
+  const [loadErr, setLoadErr] = useState(false);
+  const [draft, setDraftState] = useState(() => chatCache.drafts.get(cacheKey) || "");
+  // Written straight to the cache as well, so a send that fails after you left still keeps the text.
+  const setDraft = (v) => {
+    const next = typeof v === "function" ? v(chatCache.drafts.get(cacheKey) || "") : v;
+    if (next) chatCache.drafts.set(cacheKey, next); else chatCache.drafts.delete(cacheKey);
+    setDraftState(next);
+  };
   const [sending, setSending] = useState(false);
   const [peerTyping, setPeerTyping] = useState(false);
   // Throttle for broadcasting "I'm typing" — at most one upsert per 2.5s while the draft
@@ -316,22 +313,29 @@ export function ChatView({ peerId, store, currentUserId, token, C, onBack, onRea
   // so the indicator appears within ~3s and expires 8s after the last keystroke. Best-effort:
   // everything is try/catch-silent so chat works fine if the table doesn't exist yet.
   const typingSentRef = useRef(0);
-  const bottomRef = useRef(null);
   const peer = (store.users || []).find(u => u.id === peerId);
   const isBlocked = (store.blockedUsers || []).includes(peerId);
-  const tok = token || loadSession()?.access_token;
+  const tok = loadSession()?.access_token || token;
+  const lastMsg = (msgs || [])[(msgs || []).length - 1];
+  const { listRef, innerRef, onScroll, behind, toBottom } = useStickToBottom(lastMsg?.id, lastMsg ? new Date(lastMsg.created_at).getTime() : 0, lastMsg?.sender_id === currentUserId);
+  const loadedOnce = useRef(false);
 
   async function load() {
+    // Nobody is looking: don't poll, and don't mark anything as seen.
+    const hidden = document.visibilityState === "hidden";
+    if (hidden && loadedOnce.current) return;
     // Recompute the token each call — this loop polls every 5s, so the captured
     // `tok` can expire while the chat is open; reading it fresh (and retrying on
     // failure) keeps the thread live instead of silently stalling.
-    const freshTok = token || loadSession()?.access_token;
+    const freshTok = loadSession()?.access_token || token;
     if (!freshTok) return;
     try {
-      const ms = await queryWithRetry(`messages?or=(and(sender_id.eq.${currentUserId},recipient_id.eq.${peerId}),and(sender_id.eq.${peerId},recipient_id.eq.${currentUserId}))&order=created_at.asc&limit=300`, {}, freshTok);
-      if (Array.isArray(ms)) { _chatThreadCache[peerId] = ms; setMsgs(ms); }
+      // NEWEST 300, flipped for display. Ascending + limit returned the OLDEST 300, so a long thread
+      // stopped showing anything new, including your own message a moment after you sent it.
+      const ms = await q(`messages?or=(and(sender_id.eq.${currentUserId},recipient_id.eq.${peerId}),and(sender_id.eq.${peerId},recipient_id.eq.${currentUserId}))&order=created_at.desc&limit=300`, {}, freshTok);
+      if (Array.isArray(ms)) { ms.reverse(); chatCache.threads.set(cacheKey, ms); setMsgs(ms); setLoadErr(false); loadedOnce.current = true; }
       // Mark incoming as read (best-effort)
-      sb.query(`messages?sender_id=eq.${peerId}&recipient_id=eq.${currentUserId}&read_at=is.null`, { method:"PATCH", body: JSON.stringify({ read_at: new Date().toISOString() }) }, freshTok)
+      if (!hidden) q(`messages?sender_id=eq.${peerId}&recipient_id=eq.${currentUserId}&read_at=is.null`, { method:"PATCH", body: JSON.stringify({ read_at: new Date().toISOString() }) }, freshTok)
         .then(() => onRead && onRead()).catch(() => {});
       // Peer typing? (best-effort — table may not exist on older DBs)
       sb.query(`typing_status?user_id=eq.${peerId}&peer_id=eq.${currentUserId}&select=updated_at`, {}, freshTok)
@@ -339,12 +343,15 @@ export function ChatView({ peerId, store, currentUserId, token, C, onBack, onRea
           const ts = Array.isArray(rows2) && rows2[0] ? new Date(rows2[0].updated_at).getTime() : 0;
           setPeerTyping(Date.now() - ts < 8000);
         }).catch(() => {});
-    } catch (e) { setMsgs(m => (m === null ? [] : m)); }
+    } catch (e) { setLoadErr(true); }
   }
-  useEffect(() => { load(); const t = setInterval(load, 3000); return () => clearInterval(t);
+  useEffect(() => {
+    load(); const t = setInterval(load, 3000);
+    const onVis = () => { if (document.visibilityState !== "hidden") load(); };
+    document.addEventListener("visibilitychange", onVis);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", onVis); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [peerId]);
-  useEffect(() => { bottomRef.current?.scrollIntoView({ block:"end" }); }, [msgs?.length, peerTyping]);
 
   async function send() {
     const text = draft.trim();
@@ -354,13 +361,13 @@ export function ChatView({ peerId, store, currentUserId, token, C, onBack, onRea
     setMsgs(m => [...(m || []), tmp]);
     setDraft("");
     try {
-      const res = await sb.query("messages", { method:"POST", body: JSON.stringify({ sender_id: currentUserId, recipient_id: peerId, text }) }, tok);
+      const res = await q("messages", { method:"POST", body: JSON.stringify({ sender_id: currentUserId, recipient_id: peerId, text }) }, tok);
       const row = Array.isArray(res) ? res[0] : null;
       if (row) setMsgs(m => (m || []).map(x => x.id === tmp.id ? row : x));
       haptic("light");
     } catch (e) {
       setMsgs(m => (m || []).filter(x => x.id !== tmp.id));
-      setDraft(text);
+      setDraft(d => (d.trim() ? `${text} ${d}` : text)); // never overwrite what was typed meanwhile
       toast("Couldn't send — check connection", "error");
     }
     setSending(false);
@@ -383,8 +390,11 @@ export function ChatView({ peerId, store, currentUserId, token, C, onBack, onRea
         <div style={{ fontSize:15, fontWeight:700, color:C.text, fontFamily:F, flex:1, minWidth:0, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{peer?.name || peer?.username || "User"}</div>
         <button onClick={() => reportContent({ type:"message", id:peerId, reportedUserId:peerId, label:"conversation" })} aria-label="Report conversation" style={{ fontSize:18, color:C.muted || C.sub, background:"none", border:"none", cursor:"pointer", padding:"10px 8px", letterSpacing:1, fontWeight:700, flexShrink:0 }}>···</button>
       </div>
-      <div style={{ flex:1, overflowY:"auto", padding:"12px 14px", display:"flex", flexDirection:"column", gap:6 }}>
-        {msgs === null && <div style={{ padding:24 }}><Spinner C={C}/></div>}
+      <div style={{ flex:1, minHeight:0, position:"relative", display:"flex", flexDirection:"column" }}>
+      <div ref={listRef} onScroll={onScroll} data-chat-list style={{ flex:1, minHeight:0, overflowY:"auto", overflowAnchor:"none" }}>
+      <div ref={innerRef} style={{ padding:"12px 14px", display:"flex", flexDirection:"column", gap:6 }}>
+        {msgs === null && !loadErr && <div style={{ padding:24 }}><Spinner C={C}/></div>}
+        {msgs === null && loadErr && <div style={{ textAlign:"center", color:C.sub, fontSize:13, padding:24 }}>Couldn't load messages. Check your connection.</div>}
         {msgs !== null && msgs.length === 0 && <div style={{ textAlign:"center", color:C.sub, fontSize:13, padding:24 }}>Say hi</div>}
         {(() => {
           // Read receipt goes under my LAST outgoing message (iMessage convention).
@@ -429,7 +439,11 @@ export function ChatView({ peerId, store, currentUserId, token, C, onBack, onRea
             </div>
           </div>
         )}
-        <div ref={bottomRef}/>
+      </div>
+      </div>
+      {behind && (
+        <button onClick={toBottom} data-new-below style={{ position:"absolute", bottom:10, left:"50%", transform:"translateX(-50%)", background:C.primary, color:C.onPrimary, border:"none", borderRadius:18, padding:"9px 16px", fontSize:12, fontWeight:700, fontFamily:F, cursor:"pointer", boxShadow:"0 2px 10px rgba(0,0,0,0.3)" }}>New messages ↓</button>
+      )}
       </div>
       {isBlocked ? (
         <div style={{ padding:"14px 16px calc(env(safe-area-inset-bottom) + 14px)", borderTop:`1px solid ${C.divider}`, flexShrink:0, background:C.bg, textAlign:"center", color:C.sub, fontSize:13, lineHeight:1.5 }}>
@@ -442,7 +456,7 @@ export function ChatView({ peerId, store, currentUserId, token, C, onBack, onRea
             const now = Date.now();
             if (e.target.value.trim() && now - typingSentRef.current > 2500) {
               typingSentRef.current = now;
-              const ft = token || loadSession()?.access_token;
+              const ft = loadSession()?.access_token || token;
               if (ft) sb.query(`typing_status?on_conflict=user_id,peer_id`, { method:"POST",
                 headers_extra: { Prefer: "resolution=merge-duplicates" },
                 body: JSON.stringify({ user_id: currentUserId, peer_id: peerId, updated_at: new Date().toISOString() }) }, ft).catch(() => {});

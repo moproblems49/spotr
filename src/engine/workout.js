@@ -103,6 +103,22 @@ function postWorkoutPayload(exercises, prs, prNames, unit = "lbs") {
 }
 
 
+// How one set reads on a shared card (the feed post and the group chat bubble). Cardio is minutes +
+// distance and a hold is seconds; printing those as weight × reps read "15×1.2".
+// A null postUnit (an old group card) names no distance unit.
+function cardSetParts(exName, s, postUnit, displayUnit = postUnit) {
+  const kind = setKindOf(exName);
+  const dist = !postUnit ? "" : postUnit === "kg" ? "km" : "mi";
+  const wt = (w) => (postUnit ? cvt(w, postUnit, displayUnit) : w);
+  if (kind === "cardio") return s.w > 0
+    ? { kind, big: `${s.w}`, unit: "min", tail: s.r > 0 ? ` · ${s.r}${dist ? ` ${dist}` : ""}` : "" }
+    : { kind, big: `${s.r}`, unit: dist, tail: "" };
+  if (kind === "timed") return { kind, big: `${s.r}`, unit: "s", tail: s.w > 0 ? ` · +${wt(s.w)}` : "" };
+  return s.w > 0
+    ? { kind, big: `${wt(s.w)}`, unit: "", tail: `×${s.r}` }
+    : { kind, big: `${s.r}`, unit: " reps", tail: "" };
+}
+
 // Which exercises in a SAVED session stand at (or within 1% of) their stored PR. One rule, shared
 // with the cards via postWorkoutPayload. History had two separate copies of this and both were
 // wrong: they used a 0.98 threshold where the cards used 0.99, and one of them "converted" by
@@ -906,4 +922,4 @@ function historySetsSummary(sets, unit = "lbs", cap = 4, kind = false) {
   return anyW ? `${shown.join(" · ")}${more} ${unit}` : `${shown.join(" · ")}${more} reps`;
 }
 
-export { historySetsSummary, STALL_WINDOW_DAYS, bestPair, exerciseProgressed, getExerciseSessions, getExerciseTrend, loadIncrement, parseRepRange, plateStep, topSet, calc1RM, detectDeloadNeeded, epley1RM, getLastExerciseSession, getSetPRTypes, historyMaxPRs, isOneSidedBarbell, matchesSession, postWorkoutPayload, progSetCount, progSetsReps, sessionPRNames, sessionVolume, sessionWins, suggestNextSet, weeklyLoadComparison };
+export { cardSetParts, historySetsSummary, STALL_WINDOW_DAYS, bestPair, exerciseProgressed, getExerciseSessions, getExerciseTrend, loadIncrement, parseRepRange, plateStep, topSet, calc1RM, detectDeloadNeeded, epley1RM, getLastExerciseSession, getSetPRTypes, historyMaxPRs, isOneSidedBarbell, matchesSession, postWorkoutPayload, progSetCount, progSetsReps, sessionPRNames, sessionVolume, sessionWins, suggestNextSet, weeklyLoadComparison };

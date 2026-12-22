@@ -108,7 +108,7 @@ async function makePage({ groupsRefused = true, groupsOffline = false, programsR
       return J([{ id: PROGRAM.id, user_id: ME, name: PROGRAM.name, days: PROGRAM.days, created_at: new Date().toISOString() }]);
     if (/\/rpc\/group_inbox/.test(u)) return J([...createdHere.map(id => ({ group_id: id, name: "Test Crew", description: "", created_by: ME, member_ids: [ME], unread: 0, muted: false })), ...groups.filter(g => (g.member_ids || g.members || []).includes(ME)).map(g => ({ group_id: g.id, name: g.name, description: g.description || "", created_by: g.createdBy || ME, member_ids: g.member_ids || g.members || [], unread: 0, muted: false }))]);
     if (/\/rest\/v1\/groups\?/.test(u) && m === "GET")
-      return J(groups.map(g => ({ id: g.id, name: g.name, description: g.description || "",
+      return J([...createdHere.map(id => ({ id, name: "Test Crew", description: "", created_by: ME, member_ids: [ME] })), ...groups].map(g => ({ id: g.id, name: g.name, description: g.description || "",
         icon: g.icon || "🏋️", created_by: g.createdBy || ME, member_ids: g.member_ids || g.members || [] })));
     // Everything else: an empty 200. loadUserData degrades gracefully and the seeded store renders.
     return J([]);

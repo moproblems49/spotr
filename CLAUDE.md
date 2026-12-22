@@ -3555,6 +3555,34 @@ tab", then: "anyone can add people, but only people that are friends. It should 
   draft survives opening a member's profile; the header's label names the group.
   **Accepted, not changed:** someone who blocked a member can still be added and can read that
   member's messages server-side (the client hides people you blocked, WhatsApp-style).
+- **★★ THIRD AUDIT (Dec 22, two cold-context Opus 5.6 agents). The database half shipped first
+  (migration `20261222_group_chats_v6.sql`, which WINS over the 20261221 file).**
+  (1) **A replied-to message could not be deleted, and neither could its author's ACCOUNT.** The FK's
+  `ON DELETE SET NULL` clears `reply_to` as an UPDATE on someone else's row, and the author-edit
+  trigger refused it, aborting the whole delete (5.1.1(v)). **An FK action fires your triggers: any
+  "only the author may change this" trigger on a self-referencing table must allow the cascade.**
+  (2) INSERT trusted client `created_at` and `reactions`; the guard now owns both. (3) member_ids
+  order and duplicates were rewritable (order decides the heir): normalised in the trigger. Caps:
+  100 members, name 80, message 5000. (4) `delete-account` v7 sweeps photos in groups you already
+  left (`group_image_paths_of`, service_role only). (5) `send-message-push` v17 fails CLOSED when the
+  mute/block lookups fail. Verified by rolled-back role-sims plus one real throwaway deletion.
+  **App half, guard `pw_chatresilience` (36 failures on the old build, run scenarios with ONLY=name):**
+  - **Chat caches are keyed by user and emptied on sign-out (`chatCache` in App.jsx).** The next
+    person on a shared phone saw the last one's draft and whole DM threads. A module-level cache for
+    a new screen goes in `chatCache`, never its own `const`.
+  - **DMs fetched the OLDEST 300** (`asc` + `limit`), so a long thread stopped showing new messages.
+  - **`useStickToBottom` is the one chat scroller** (groups and DMs). Only an upward scroll of an
+    UNCHANGED list unpins: a keyboard or a loading photo moves scrollTop itself and its event arrives late.
+  - **An empty RLS answer is also what being removed looks like**: the chat asks whether the group is
+    still ours before drawing "say hi". A failed load is an error with Try again, never an empty chat.
+    One failed `/groups` read keeps the list (`null`, not `[]`).
+  - `refreshAccessToken` is the one refresh for chat calls and the SAVED session beats the token prop.
+    **Storage says "expired" as a 400 whose escaped JSON body names the exp claim**, not a 401.
+  - A failed send stays as a "Not sent · Try again" bubble (survives leaving the chat); older pages
+    load on scroll; polls are sequence-ordered; read marks count only when they succeed and only
+    while the app is visible; blocked people are hidden in quotes, Seen by and reactions; each bubble
+    has a screen-reader actions button; group workout cards carry `unit` and share `cardSetParts`
+    with the feed card.
 - Guard: `pw_groupchat` (now 35 checks, incl. 1d just-added group listed, 6f-6h only the delta is
   sent and the server's list wins — red-proofed by restoring the whole-list PATCH: 3 failures;
   original 30 checks: inbox row + unread, bubbles, send writes and survives refetch,
