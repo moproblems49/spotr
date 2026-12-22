@@ -33,6 +33,22 @@ const SB_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SB_SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+// A display name is whatever someone typed, and it becomes the title of a notification under OUR icon.
+// One line, short, and never something that reads as if the app itself were talking.
+const plain = (v: unknown, n: number) => String(v ?? "").replace(/[\p{C}\p{Zl}\p{Zp}]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, n);
+// Look-alikes count too: "S3shd", or Cyrillic letters mixed into Latin ones.
+function pretends(name: string): boolean {
+  const n = name.normalize("NFKD").toLowerCase();
+  if (/\p{Script=Latin}/u.test(n) && /[\p{Script=Cyrillic}\p{Script=Greek}]/u.test(n)) return true;
+  const letters = n.replace(/[013457]/g, (c) => "oieast"["013457".indexOf(c)]).replace(/[^a-z]/g, "");
+  return /seshd|support|official|admin|security|moderator|youraccount|https?|www/.test(letters);
+}
+function label(p: { name?: string; username?: string } | null | undefined, fallback: string): string {
+  const handle = p?.username ? `@${plain(p.username, 30)}` : "";
+  const name = plain(p?.name, 40);
+  return (name && !pretends(name) ? name : handle) || fallback;
+}
+
 async function apnsJwt(): Promise<string> {
   const key = await importPKCS8(APNS_PRIVATE_KEY, "ES256");
   return await new SignJWT({})
@@ -132,8 +148,8 @@ async function handleGroup(record: Record<string, unknown>): Promise<Response> {
   for (const b of blocks) blocked.add(b.blocker_id === authorId ? b.blocked_id : b.blocker_id);
 
   const author = authorRows?.[0];
-  const who = author?.name || (author?.username ? `@${author.username}` : "Someone");
-  const title = String(group.name || "Group").slice(0, 80);
+  const who = label(author, "Someone");
+  const title = pretends(plain(group.name, 80)) ? "Group chat" : plain(group.name, 80) || "Group";
   const body = `${who}: ${groupBody(record)}`.slice(0, 160);
 
   const targets = profiles.filter((p: { id: string; push_token?: string; notification_prefs?: { messages?: boolean } }) =>
@@ -178,7 +194,7 @@ Deno.serve(async (req) => {
     if (!token) return new Response("no token", { status: 200 });
     if (recip?.notification_prefs?.messages === false) return new Response("muted", { status: 200 });
     const sender = senderRows?.[0];
-    const title = sender?.name || (sender?.username ? `@${sender.username}` : "New message");
+    const title = label(sender, "New message");
 
     // App-icon badge = recipient's total unread DMs. Best-effort.
     const unread = await sbCount(`messages?recipient_id=eq.${record.recipient_id}&read_at=is.null&select=id`).catch(() => null);

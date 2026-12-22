@@ -24,12 +24,31 @@ const APNS_TOPIC = Deno.env.get("APNS_TOPIC") ?? "com.seshd.app";
 const APNS_HOST = (Deno.env.get("APNS_ENV") ?? "production") === "sandbox"
   ? "https://api.sandbox.push.apple.com"
   : "https://api.push.apple.com";
+const APNS_HOST_OTHER = APNS_HOST.includes("sandbox")
+  ? "https://api.push.apple.com"
+  : "https://api.sandbox.push.apple.com";
 const APNS_PRIVATE_KEY = (Deno.env.get("APNS_PRIVATE_KEY") ?? "").replace(/\\n/g, "\n");
 
 const WEBHOOK_SECRET = Deno.env.get("WEBHOOK_SECRET") ?? "";
 
 const SB_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SB_SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+
+// A display name is whatever someone typed, and it becomes the title of a notification under OUR icon.
+// One line, short, and never something that reads as if the app itself were talking.
+const plain = (v: unknown, n: number) => String(v ?? "").replace(/[\p{C}\p{Zl}\p{Zp}]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, n);
+// Look-alikes count too: "S3shd", or Cyrillic letters mixed into Latin ones.
+function pretends(name: string): boolean {
+  const n = name.normalize("NFKD").toLowerCase();
+  if (/\p{Script=Latin}/u.test(n) && /[\p{Script=Cyrillic}\p{Script=Greek}]/u.test(n)) return true;
+  const letters = n.replace(/[013457]/g, (c) => "oieast"["013457".indexOf(c)]).replace(/[^a-z]/g, "");
+  return /seshd|support|official|admin|security|moderator|youraccount|https?|www/.test(letters);
+}
+function label(p: { name?: string; username?: string } | null | undefined, fallback: string): string {
+  const handle = p?.username ? `@${plain(p.username, 30)}` : "";
+  const name = plain(p?.name, 40);
+  return (name && !pretends(name) ? name : handle) || fallback;
+}
 
 async function apnsJwt(): Promise<string> {
   const key = await importPKCS8(APNS_PRIVATE_KEY, "ES256");
@@ -38,6 +57,28 @@ async function apnsJwt(): Promise<string> {
     .setIssuer(APNS_TEAM_ID)
     .setIssuedAt()
     .sign(key);
+}
+
+// Send to the configured APNs host; on BadDeviceToken retry once against the other host.
+async function apnsSend(token: string, jwt: string, payload: unknown): Promise<Response> {
+  const send = (host: string) =>
+    fetch(`${host}/3/device/${token}`, {
+      method: "POST",
+      headers: {
+        authorization: `bearer ${jwt}`,
+        "apns-topic": APNS_TOPIC,
+        "apns-push-type": "alert",
+        "apns-priority": "10",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(payload),
+    });
+  let res = await send(APNS_HOST);
+  if (res.status === 400) {
+    const txt = await res.clone().text().catch(() => "");
+    if (/BadDeviceToken/i.test(txt)) res = await send(APNS_HOST_OTHER);
+  }
+  return res;
 }
 
 async function sbGet(path: string) {
@@ -50,7 +91,7 @@ async function sbGet(path: string) {
 async function senderName(senderId: string): Promise<string> {
   const rows = await sbGet(`profiles?id=eq.${senderId}&select=name,username`);
   const sender = rows?.[0];
-  return sender?.name || (sender?.username ? `@${sender.username}` : "Someone");
+  return label(sender, "Someone");
 }
 
 // type is both the notification_prefs key and the APNs payload "type" field.
@@ -64,22 +105,12 @@ async function sendPush(recipientId: string, senderId: string, type: string, tit
   if (recip?.notification_prefs?.[type] === false) return "muted";
 
   const jwt = await apnsJwt();
-  const res = await fetch(`${APNS_HOST}/3/device/${token}`, {
-    method: "POST",
-    headers: {
-      authorization: `bearer ${jwt}`,
-      "apns-topic": APNS_TOPIC,
-      "apns-push-type": "alert",
-      "apns-priority": "10",
-      "content-type": "application/json",
-    },
-    body: JSON.stringify({
+  const res = await apnsSend(token, jwt, {
       aps: { alert: { title, body }, sound: "default", "thread-id": `${type}-${senderId}` },
       type,
       senderId,
       ...extra,
-    }),
-  });
+    });
 
   // 410 = token is dead (app deleted) — clear it so we stop trying.
   if (res.status === 410) {

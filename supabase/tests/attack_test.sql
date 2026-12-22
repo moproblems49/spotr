@@ -15,7 +15,7 @@ declare
   b uuid := gen_random_uuid();  -- blocked by p
   vpost uuid := gen_random_uuid(); ppost uuid := gen_random_uuid(); vwork uuid := gen_random_uuid();
   link uuid := gen_random_uuid(); grp uuid := gen_random_uuid(); gmsg uuid := gen_random_uuid();
-  dm uuid := gen_random_uuid(); cmt uuid := gen_random_uuid(); u uuid;
+  dm uuid := gen_random_uuid(); cmt uuid := gen_random_uuid(); story uuid := gen_random_uuid(); u uuid;
   t text[]; q text; n int; st text; msg text; outcome text; fails text := ''; total int := 0;
   cases text[] := array[
    -- name | actor | expected | sql
@@ -69,7 +69,30 @@ declare
    ['read the reports table','x','block','select 1 from reports'],
    ['turn a username into an email','x','block','select email_for_username(''zzatk_p'')'],
    ['read the retired-ids table','x','block','select 1 from retired_workout_ids'],
+   ['profile photo that tracks viewers','p','block','update profiles set avatar_url=''https://evil.example/a.png'' where id={p}'],
+   ['post photo that tracks viewers','p','block','insert into posts(user_id,caption,image_url) values({p},''h'',''https://evil.example/a.png'')'],
+   ['post that crashes the feed','p','block','insert into posts(user_id,caption,workout) values({p},''h'',''{"exercises":[{"name":{"a":1},"sets":[]}]}'')'],
+   ['post with an object where a number goes','p','block','insert into posts(user_id,caption,workout) values({p},''h'',''{"exercises":[{"name":"Row","sets":[{"w":{"a":1},"r":5}]}]}'')'],
+   ['group card that crashes the chat','f','block','insert into group_posts(group_id,user_id,type,workout) values({grp},{f},''workout'',''{"exercises":5}'')'],
+   ['logged workout that crashes a viewer','p','block','insert into workout_history(user_id,workout_date,day_name,exercises) values({p},current_date,''h'',''{}'')'],
+   ['exercise named constructor','p','block','insert into workout_history(user_id,workout_date,day_name,exercises) values({p},current_date,''h'',''[{"name":"constructor","sets":[]}]'')'],
+   ['sender erases a delivered message','v','block','delete from messages where id={dm}'],
+   ['blocked person finds the blocker','b','block','select 1 from public_profiles where id={p}'],
+   ['read someone''s sex','x','block','select 1 from public_profiles where strength_sex is not null'],
+   ['read an expired story','x','block','select 1 from posts where id={story}'],
+   ['take a username that poses as the app','x','block','update profiles set username=''s3shd_supp0rt'' where id={x}'],
+   ['learn that a code exists','x','block','with r as (insert into coach_links(athlete_id,code) values({x},''ZZATTAK2'') returning code) select 1 from r where code=''ZZATTAK2'''],
+   ['read who made codes','x','block','select 1 from code_mints'],
+   ['message flood','x','block','insert into messages(sender_id,recipient_id,text) select {x},{p},''h'' from generate_series(1,61)'],
+   ['comment flood','x','block','insert into comments(post_id,user_id,text) select {ppost},{x},''h'' from generate_series(1,31)'],
    -- normal actions that must keep working
+   ['OK set a photo from our storage','p','allow','update profiles set avatar_url=''https://zwsoxvekobvtvsphesef.supabase.co/storage/v1/object/public/images/a/b.jpg'' where id={p}'],
+   ['OK share a workout card','p','allow','insert into posts(user_id,caption,workout) values({p},''h'',''{"name":"Push","duration":60,"volume":100,"hrSummary":{"avg":100},"exercises":[{"name":"Row","isPR":true,"sets":[{"w":100,"r":5}]}]}'')'],
+   ['OK log a workout','p','allow','insert into workout_history(user_id,workout_date,day_name,exercises) values({p},current_date,''h'',''[{"name":"Row","note":"n","sets":[{"weight":"100","reps":"5","done":true,"type":"warmup"}]}]'')'],
+   ['OK save a program with a code','p','allow','insert into programs(user_id,name,days,share_code) values({p},''h'',''[{"name":"Day 1","exercises":[{"name":"Row","sets":3,"reps":"5-8"}]}]'',''ZZATK-AAAAAAAA'')'],
+   ['OK read my own old story','p','allow','select 1 from posts where id={story}'],
+   ['OK change my username','x','allow','update profiles set username=''zzatk_new'' where id={x}'],
+   ['OK send a few messages','x','allow','insert into messages(sender_id,recipient_id,text) select {x},{p},''h'' from generate_series(1,20)'],
    ['OK follower reads private posts','f','allow','select 1 from posts where id={vpost}'],
    ['OK follower comments','f','allow','insert into comments(post_id,user_id,text) values({vpost},{f},''h'')'],
    ['OK follower likes','f','allow','insert into kudos(post_id,user_id) values({vpost},{f})'],
@@ -104,6 +127,8 @@ begin
   update profiles set is_public=false where id=v;
   insert into workout_history(id,user_id,workout_date,day_name,exercises) values(vwork,v,current_date,'h','[]'),(gen_random_uuid(),p,current_date,'h','[]');
   insert into posts(id,user_id,caption) values(vpost,v,'h'),(ppost,p,'h');
+  insert into posts(id,user_id,caption,type,created_at) values(story,p,'h','story',now()-interval '30 hours');
+  update profiles set strength_sex='male' where id=p;
   insert into comments(id,post_id,user_id,text) values(cmt,ppost,x,'h'),(gen_random_uuid(),vpost,f,'h');
   insert into blocked_users(blocker_id,blocked_id) values(p,b);
   insert into messages(id,sender_id,recipient_id,text) values(dm,v,f,'h');
@@ -118,6 +143,7 @@ begin
     q := t[4];
     q := replace(replace(replace(replace(replace(replace(q,'{v}',quote_literal(v)||'::uuid'),'{p}',quote_literal(p)||'::uuid'),'{x}',quote_literal(x)||'::uuid'),'{f}',quote_literal(f)||'::uuid'),'{c}',quote_literal(c)||'::uuid'),'{b}',quote_literal(b)||'::uuid');
     q := replace(replace(replace(replace(replace(replace(replace(replace(q,'{vpost}',quote_literal(vpost)||'::uuid'),'{ppost}',quote_literal(ppost)||'::uuid'),'{vwork}',quote_literal(vwork)||'::uuid'),'{link}',quote_literal(link)||'::uuid'),'{grp}',quote_literal(grp)||'::uuid'),'{gmsg}',quote_literal(gmsg)||'::uuid'),'{dm}',quote_literal(dm)||'::uuid'),'{cmt}',quote_literal(cmt)||'::uuid');
+    q := replace(q,'{story}',quote_literal(story)||'::uuid');
     begin
       if t[2] = 'anon' then
         perform set_config('request.jwt.claims','{"role":"anon"}',true); set local role anon;

@@ -77,6 +77,10 @@ Deno.serve(async (req: Request) => {
     }
   } catch { /* fall through to the generic failure */ }
 
+  // Same reason as the sign-in below: without the caller's own IP these all share one email allowance.
+  const ip = req.headers.get("cf-connecting-ip") || "";
+  const fromCaller = ip ? { "X-Forwarded-For": ip } : {};
+
   if (action === "recover") {
     // NEVER forward a caller-supplied redirect straight into the recovery email. Anyone can call
     // this function, so an attacker could ask for a genuine Seshd password-reset email for someone
@@ -93,7 +97,7 @@ Deno.serve(async (req: Request) => {
       try {
         await fetch(`${SUPABASE_URL}/auth/v1/recover?redirect_to=${encodeURIComponent(redirectTo)}`, {
           method: "POST",
-          headers: { apikey: ANON_KEY, Authorization: `Bearer ${ANON_KEY}`, "Content-Type": "application/json" },
+          headers: { apikey: ANON_KEY, Authorization: `Bearer ${ANON_KEY}`, "Content-Type": "application/json", ...fromCaller },
           body: JSON.stringify({ email, ...meta }),
         });
       } catch { /* still answer ok */ }
@@ -108,7 +112,7 @@ Deno.serve(async (req: Request) => {
       try {
         await fetch(`${SUPABASE_URL}/auth/v1/resend`, {
           method: "POST",
-          headers: { apikey: ANON_KEY, Authorization: `Bearer ${ANON_KEY}`, "Content-Type": "application/json" },
+          headers: { apikey: ANON_KEY, Authorization: `Bearer ${ANON_KEY}`, "Content-Type": "application/json", ...fromCaller },
           body: JSON.stringify({ type: "signup", email, ...meta }),
         });
       } catch { /* still answer ok */ }
