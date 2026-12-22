@@ -3583,6 +3583,12 @@ tab", then: "anyone can add people, but only people that are friends. It should 
     while the app is visible; blocked people are hidden in quotes, Seen by and reactions; each bubble
     has a screen-reader actions button; group workout cards carry `unit` and share `cardSetParts`
     with the feed card.
+- **A post may only carry YOUR workout's id (`20261222_post_client_id_owner.sql`).** `client_id` is
+  the session id, unique on `posts` (globally) and `group_posts` (per group), and readable by viewers,
+  so another account could insert it first and your own share was refused. A trigger on both tables
+  refuses a client_id that names someone else's `workout_history` row; one that names no row yet is
+  allowed (a share can land before the workout does). Indexes and conflict targets are unchanged, so
+  old bundles are unaffected. Driven both ways in a rolled-back probe.
 - Guard: `pw_groupchat` (now 35 checks, incl. 1d just-added group listed, 6f-6h only the delta is
   sent and the server's list wins — red-proofed by restoring the whole-list PATCH: 3 failures;
   original 30 checks: inbox row + unread, bubbles, send writes and survives refetch,
