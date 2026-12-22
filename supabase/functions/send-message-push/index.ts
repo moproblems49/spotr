@@ -122,18 +122,21 @@ async function handleGroup(record: Record<string, unknown>): Promise<Response> {
   const [profiles, states, blocks] = await Promise.all([
     sbGet(`profiles?id=in.(${ids})&select=id,push_token,notification_prefs`),
     sbGet(`group_member_state?group_id=eq.${groupId}&user_id=in.(${ids})&select=user_id,muted`),
-    sbGet(`blocked_users?or=(and(blocker_id.eq.${authorId},blocked_id.in.(${ids})),and(blocked_id.eq.${authorId},blocker_id.in.(${ids})))&select=blocker_id,blocked_id`),
+    sbGet(`blocked_users?or=(blocker_id.eq.${authorId},blocked_id.eq.${authorId})&select=blocker_id,blocked_id`),
   ]);
-  const muted = new Set((states || []).filter((s: { muted: boolean }) => s.muted).map((s: { user_id: string }) => s.user_id));
+  // Fail CLOSED: if we could not learn who muted the group or who is blocked, notify nobody rather
+  // than buzz someone who asked not to be.
+  if (!profiles || !states || !blocks) return new Response("lookup failed", { status: 200 });
+  const muted = new Set(states.filter((s: { muted: boolean }) => s.muted).map((s: { user_id: string }) => s.user_id));
   const blocked = new Set<string>();
-  for (const b of blocks || []) blocked.add(b.blocker_id === authorId ? b.blocked_id : b.blocker_id);
+  for (const b of blocks) blocked.add(b.blocker_id === authorId ? b.blocked_id : b.blocker_id);
 
   const author = authorRows?.[0];
   const who = author?.name || (author?.username ? `@${author.username}` : "Someone");
-  const title = String(group.name || "Group");
+  const title = String(group.name || "Group").slice(0, 80);
   const body = `${who}: ${groupBody(record)}`.slice(0, 160);
 
-  const targets = (profiles || []).filter((p: { id: string; push_token?: string; notification_prefs?: { messages?: boolean } }) =>
+  const targets = profiles.filter((p: { id: string; push_token?: string; notification_prefs?: { messages?: boolean } }) =>
     p.push_token && !muted.has(p.id) && !blocked.has(p.id) && p.notification_prefs?.messages !== false);
   if (!targets.length) return new Response("nobody to notify", { status: 200 });
 

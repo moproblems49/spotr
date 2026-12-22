@@ -3,6 +3,7 @@
 -- 20261220_group_chats.sql records v1 in full and the later steps only as summaries; this file
 -- is the source of truth for the functions below. Replaying the older file alone would put back
 -- the pre-audit triggers.
+-- Functions changed again on Dec 22 2026: see 20261222_group_chats_v6.sql, which wins.
 
 CREATE OR REPLACE FUNCTION public.add_group_members(p_group uuid, p_ids uuid[])
  RETURNS uuid[]

@@ -17,7 +17,9 @@
 // enumerates exactly the caller's own files from the id resolved above.
 //
 // GROUPS (added Aug 29 2026). `group-images` keys objects under `{groupId}/`, not `{userId}/`, so
-// a user's group photos cannot be found by a user prefix — and ALL of it is handled CLIENT-SIDE,
+// a user's group photos cannot be found by a user prefix. What happens to the GROUPS, and the
+// photos in groups the user is still in, is handled CLIENT-SIDE (leftover uploads in groups they
+// already left are swept here, by owner, since Dec 2026),
 // deliberately, because of ordering this function cannot satisfy. The client deletes its own
 // `profiles` row, which fires `trg_transfer_groups_on_profile_delete` and hands every created
 // group to a live heir. That happens BEFORE this function ever runs, so by the time it could look,
@@ -162,6 +164,29 @@ Deno.serve(async (req: Request) => {
       fileErrors.push(`${bucket}:threw`);
     }
   }
+
+  // Group chat photos. Most are already gone (the client deletes the ones it can see), but a photo
+  // posted in a group the user has since LEFT is invisible to them, so only the server can find it.
+  // `group_image_paths_of` lists objects this user uploaded; EXECUTE is service_role-only.
+  try {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/group_image_paths_of`, {
+      method: "POST",
+      headers: { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ p_user: callerId }),
+    });
+    const paths = res.ok ? await res.json() : null;
+    if (!Array.isArray(paths)) fileErrors.push(`group-images:list:${res.status}`);
+    else for (let i = 0; i < paths.length; i += 100) {
+      const batch = paths.slice(i, i + 100);
+      const del = await fetch(`${SUPABASE_URL}/storage/v1/object/group-images`, {
+        method: "DELETE",
+        headers: { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ prefixes: batch }),
+      });
+      if (del.ok) filesDeleted += batch.length;
+      else fileErrors.push(`group-images:${del.status}`);
+    }
+  } catch { fileErrors.push("group-images:threw"); }
 
   // Residue with no FK to cascade through. Best-effort and never fatal, same as storage: a
   // leftover telemetry row must not keep a login alive on an account the user asked to delete.
