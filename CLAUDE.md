@@ -187,6 +187,18 @@ it found something real that nobody had reported: a mid-review demo corpus that 
       and (has_any_column_privilege(r.rolname,c.oid,'INSERT') or has_any_column_privilege(r.rolname,c.oid,'UPDATE')
            or has_table_privilege(r.rolname,c.oid,'DELETE'));
    ```
+6c. **Nothing in `public` is open by accident** (Dec 22 2026). Expect `anon_writable` = client_errors
+   and feedback only, `no_rls` = 0. **New tables, views and functions now start with NO access for
+   anon/authenticated** (default privileges revoked, migration `20261222_security_sweep.sql`), so a
+   new one needs explicit `grant`s, including EXECUTE on any function an RLS policy calls. A
+   `42501 permission denied` right after adding something means a missing grant, not a broken policy.
+   ```sql
+   select (select array_agg(c.relname) from pg_class c where relnamespace='public'::regnamespace
+             and relkind in ('r','p','v','m') and (has_any_column_privilege('anon',c.oid,'INSERT')
+             or has_any_column_privilege('anon',c.oid,'UPDATE') or has_table_privilege('anon',c.oid,'DELETE'))) anon_writable,
+          (select count(*) from pg_class where relnamespace='public'::regnamespace and relkind in ('r','p')
+             and not relrowsecurity) no_rls;
+   ```
 7. **Activation** — added Sep 15 2026, the day the App Store release went live, because from
    here signups are strangers rather than Mo. It answers the one question that decides what to
    build next: **do people who sign up ever log a workout?** It needs NO analytics, NO tracking
@@ -3608,6 +3620,15 @@ tab", then: "anyone can add people, but only people that are friends. It should 
   anyone else are refused; it records nothing during an account deletion, or the FK would abort it.
   Known and left: a share code freed by deleting its program can be claimed by someone else, and a
   first-time import id is guessable by someone who knows the workout's exact time and name.
+- **★★ THE WRITE-SIDE SWEEP (Dec 22, `20261222_security_sweep.sql`), all driven before and after.**
+  (1) A coach the athlete had removed could set `revoked_at` back to null and read the log again:
+  **a "may only change X" rule must also say which WAY X may change.** (2) comments/kudos INSERT never
+  checked the post was visible, so blocked people and strangers could comment on (and push to) private
+  accounts; the check is now `exists (select 1 from posts ...)`, which reuses posts' own RLS.
+  (3) Clients chose `created_at`, so a post dated years ahead sat on top of Explore; the server owns
+  it now (`server_owned_fields`). (4) Anyone could LIST every file in the photo buckets; public URLs
+  need no SELECT policy, only listing/upsert/delete do. (5) No size limits on comments, posts or
+  profiles. **When copying a visibility rule to a child table, copy it to INSERT as well as SELECT.**
 - Guard: `pw_groupchat` (now 35 checks, incl. 1d just-added group listed, 6f-6h only the delta is
   sent and the server's list wins — red-proofed by restoring the whole-list PATCH: 3 failures;
   original 30 checks: inbox row + unread, bubbles, send writes and survives refetch,
