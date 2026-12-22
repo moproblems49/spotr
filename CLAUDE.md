@@ -177,6 +177,16 @@ it found something real that nobody had reported: a mid-review demo corpus that 
    select count(*) from pg_trigger
     where tgrelid='net.http_request_queue'::regclass and tgname='aaa_pgnet_enqueue_guard';  -- must be 1
    ```
+6b. **Public views must stay READ-ONLY** (added Dec 22 2026; must return 0 rows). A simple view is
+   writable in Postgres, a write through a SECURITY DEFINER view skips the base table's RLS, and
+   default privileges re-grant everything if a view is ever dropped and recreated:
+   ```sql
+   select c.relname, r.rolname from pg_class c cross join pg_roles r
+    where c.relnamespace='public'::regnamespace and c.relkind in ('v','m')
+      and r.rolname in ('anon','authenticated')
+      and (has_any_column_privilege(r.rolname,c.oid,'INSERT') or has_any_column_privilege(r.rolname,c.oid,'UPDATE')
+           or has_table_privilege(r.rolname,c.oid,'DELETE'));
+   ```
 7. **Activation** — added Sep 15 2026, the day the App Store release went live, because from
    here signups are strangers rather than Mo. It answers the one question that decides what to
    build next: **do people who sign up ever log a workout?** It needs NO analytics, NO tracking
@@ -3589,6 +3599,15 @@ tab", then: "anyone can add people, but only people that are friends. It should 
   refuses a client_id that names someone else's `workout_history` row; one that names no row yet is
   allowed (a share can land before the workout does). Indexes and conflict targets are unchanged, so
   old bundles are unaffected. Driven both ways in a rolled-back probe.
+- **★★ `public_profiles` WAS WRITABLE BY ANYONE (fixed Dec 22, `20261222_public_views_read_only.sql`).**
+  Every earlier audit checked what the view lets people READ; nobody asked what it lets them WRITE.
+  When a view bypasses RLS on purpose, revoke every write grant on it. Sweep step 6b watches it.
+- **A deleted workout's id stays its owner's (`20261222_retired_workout_ids.sql`).** Undo finish & edit
+  deletes the row and re-saves the SAME id, so for that gap someone else could have inserted it. An
+  AFTER DELETE trigger records (id, owner) in `retired_workout_ids` (no client access) and inserts by
+  anyone else are refused; it records nothing during an account deletion, or the FK would abort it.
+  Known and left: a share code freed by deleting its program can be claimed by someone else, and a
+  first-time import id is guessable by someone who knows the workout's exact time and name.
 - Guard: `pw_groupchat` (now 35 checks, incl. 1d just-added group listed, 6f-6h only the delta is
   sent and the server's list wins — red-proofed by restoring the whole-list PATCH: 3 failures;
   original 30 checks: inbox row + unread, bubbles, send writes and survives refetch,
