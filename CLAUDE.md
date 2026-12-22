@@ -231,6 +231,12 @@ it found something real that nobody had reported: a mid-review demo corpus that 
    would be the "n=1 is not a pattern" mistake. Its value is that it exists BEFORE the users do,
    so there is a baseline rather than a retroactive guess.
    **Baseline at launch (Sep 15 2026): 1 signup in the last 12 weeks, 0 activated.**
+8. **The attack test** (added Dec 22 2026). Run ALL of `supabase/tests/attack_test.sql` as ONE
+   `execute_sql` call. It makes throwaway accounts, replays every database attack we have found plus
+   the normal actions that must keep working, and always ends in an "error" because that is what rolls
+   it all back: read the message, `ATTACK TEST PASS (n checks)` or `FAIL: <names>`. **When you fix a
+   new hole, add its line there** and check it goes FAIL with the fix removed. The app-side twin is
+   `build/pw_hardening.mjs`.
 Report findings even when everything is clean; "the error rate went from 1,650/day to single
 digits" is the point of running it again after a fix.
 **Sweep #3 (Aug 28, ~04:40 UTC), for the next run's baseline:** 950 of 953 daily Postgres errors
@@ -3637,6 +3643,29 @@ tab", then: "anyone can add people, but only people that are friends. It should 
   `pw_silentfail`, `pw_postimgdelete`, `pw_muse10` were moved onto the new flows; the
   postimgdelete stub's DELETE now answers with the row, since the chat treats `[]` (an RLS-filtered
   delete) as "not deleted".
+
+## ★★★ THE FULL SECURITY CHECK (Dec 22 2026): what it found, and the rules it leaves
+Three Opus reviewers (app, database, servers) plus one auditing the fixes. Guards: `pw_hardening`
+(A-G) and `supabase/tests/attack_test.sql`.
+- **A stored value spliced into a URL we request WITH A TOKEN is a request-forgery hole.** A group
+  photo's path could contain `../`, so opening a chat called any endpoint as the viewer. Paths go
+  through `storagePath()` in the app and a CHECK on `group_posts.image_url`.
+- **Everything another person can write is cleaned at the network layer**: `cleanRows` in
+  `sb.query`/`sb.rpc` (src/engine/clean.js). A new JSON column other people render needs adding there.
+  A new raw `fetch` or realtime payload bypasses it, so call `cleanRow` yourself. `SafeBox` stops one
+  bad card taking the app down. Maps keyed by exercise name need no prototype ("constructor").
+- **The phone's data has an owner (`seshd_data_owner`).** Any path that signs someone in calls
+  `claimDevice(uid, store)` first; guest mode calls it with null. A new per-account localStorage key
+  goes in `clearDeviceData`, and if it exists ONLY on the phone, in `parkFor` too, or a session expiry
+  followed by someone else signing in destroys it (that was photos and the live workout).
+- **After every await that ends in a local write, check the person is still the same one**
+  (`gone()` in loadUserData, `left()` in the queue flush, the refresh guards, INCLUDING failures).
+- **A link's `type` is written by whoever made it**, so "recovery" earns no exemption. The reset
+  screen uses its own token, never `session`, and shows which account it is for.
+- `/api/ai` fails CLOSED when the quota counter errors. Sign-out is `scope=local`.
+- **Mac day:** Capacitor iOS below 8.4.3 has a critical advisory (GHSA-rvm3-566m-v7fv). Bump
+  core/ios/cli first, and do NOT make user-written text tappable before that build ships.
+- **Check a GitHub ruleset by its effect, not its settings page**: `gh api repos/<owner>/<repo>/rules/branches/main`.
 
 ## ★ EXPLORE ON DISCOVER (Nov 18 2026) — strangers' public posts, and RLS decides who appears
 `ExploreSection` (src/lazy/DiscoverScreen.jsx), above the leaderboard: recent `posts` from people

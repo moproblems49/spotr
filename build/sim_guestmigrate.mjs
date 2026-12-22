@@ -51,6 +51,8 @@ async function runMigration(label, historyOverride, cfg = {}) {
   // A GUEST with local history, mid-signup: the app migrates on the next authenticated boot.
   window.localStorage.setItem("seshd_v1", JSON.stringify({ currentUserId: "guest", history: historyOverride === undefined ? HISTORY : historyOverride, users: [], programs: cfg.programs || [], prs: cfg.prs || {} }));
   window.localStorage.setItem("seshd_guest", "1");
+  // The link is only trusted with guest workouts when the account was created in this browser (Dec 22).
+  window.localStorage.setItem("seshd_signup_email", "mo@example.com");
   window.localStorage.setItem("seshd_onboarded", "1");
   window.localStorage.setItem("seshd_custom_merge_v1", "1");
   window.localStorage.setItem("seshd_session", JSON.stringify({ access_token: "tok", refresh_token: "r", expires_in: 3600, user: { id: "newuser", email: "mo@example.com" } }));
@@ -68,7 +70,7 @@ async function runMigration(label, historyOverride, cfg = {}) {
       if (m !== "GET" && u.includes(t) && !failedOnce.has(t)) { failedOnce.add(t); writes[writes.length-1].failed = true; return ok({ message: "boom" }, 500); }
     }
     if (u.includes("/auth/v1/token")) return ok({ access_token: "tok", refresh_token: "r", user: { id: "newuser" } });
-    if (u.includes("/auth/v1/user")) return ok({ id: "newuser" });
+    if (u.includes("/auth/v1/user")) return ok({ id: "newuser", email: "mo@example.com" });
     if (/\/rest\/v1\/(profiles|public_profiles)\?/.test(u)) return ok([{ id: "newuser", username: "mo", unit: "lbs", seen_onboarding: true }]);
     if (u.includes("/rest/v1/")) return ok([]);
     return ok({});

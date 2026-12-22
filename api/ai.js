@@ -132,8 +132,8 @@ export default async function handler(req, res) {
     // SECURITY DEFINER RPC invoked with THE CALLER'S OWN TOKEN: it derives the row from
     // auth.uid(), so a caller cannot inflate someone else's count or reset their own, and it
     // needs no service-role key in this environment. Measured: at a limit of 40, calls 41+ raise.
-    // Failing OPEN on a transport error is deliberate — the coach going down because the counter
-    // was briefly unreachable is a worse outcome than a few un-metered calls.
+    // It fails CLOSED (Dec 22): letting calls through whenever the counter errored meant anyone who
+    // could make the counter error had no limit at all. The coach falls back to its built-in programs.
     try {
       const q = await fetch(`${sbUrl}/rest/v1/rpc/ai_quota_consume`, {
         method: "POST",
@@ -146,7 +146,10 @@ export default async function handler(req, res) {
           return res.status(429).json({ error: "quota_exceeded", message: "You've hit today's AI limit. Try again tomorrow." });
         }
       }
-    } catch (e) { /* counter unreachable — fail open, see above */ }
+      if (!q.ok) return res.status(503).json({ error: "quota_unavailable", message: "The coach is busy. Try again in a minute." });
+    } catch (e) {
+      return res.status(503).json({ error: "quota_unavailable", message: "The coach is busy. Try again in a minute." });
+    }
   } catch (e) {
     return res.status(401).json({ error: "auth_invalid" });
   }

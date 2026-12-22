@@ -17,7 +17,7 @@ import { prsBySession } from "../engine/insights.js";
 import {
   F, MONO, Icon, Avatar, Spinner, Sheet, Switch, HrStat, toast, haptic, confirmAction, reportContent,
   sb, loadSession, chatCache, refreshAccessToken, uploadGroupImage, signGroupImage, deleteGroupImage, fmtTime, hrInline,
-  asUuidOrNull, SharedPostLink, safeMediaSrc, SHOW_WORKOUT_KCAL,
+  asUuidOrNull, SharedPostLink, safeMediaSrc, SHOW_WORKOUT_KCAL, SafeBox,
 } from "../App.jsx";
 
 export const GROUP_REACTIONS = ["🔥", "💪", "👏", "🏆", "😂", "❤️"];
@@ -323,8 +323,8 @@ function Bubble({ m, mine, author, showAuthor, showAvatar, C, imgSrc, replyTo, r
           {m.workout && (mine
             // ★ Your own bubble is C.primary (near-white on dark themes); HrStat and the PR trophy
             // paint C.red/C.sub/C.gold, measured 1.5-2.6:1 there. The card sits on its own surface tile.
-            ? <div style={{ background:C.surface, borderRadius:12, padding:"8px 10px", margin:"-2px -6px" }}><WorkoutBubble w={m.workout} C={C} ink={C.text} viewerUnit={viewerUnit}/></div>
-            : <WorkoutBubble w={m.workout} C={C} ink={ink} viewerUnit={viewerUnit}/>)}
+            ? <div style={{ background:C.surface, borderRadius:12, padding:"8px 10px", margin:"-2px -6px" }}><SafeBox name="chat-card"><WorkoutBubble w={m.workout} C={C} ink={C.text} viewerUnit={viewerUnit}/></SafeBox></div>
+            : <SafeBox name="chat-card"><WorkoutBubble w={m.workout} C={C} ink={ink} viewerUnit={viewerUnit}/></SafeBox>)}
           {hasText && (
             <div style={{ marginTop: m.workout ? 8 : 0, padding: m.image_url && !m.workout ? "2px 8px 4px" : 0 }}>
               <SharedPostLink text={m.caption} C={C} ink={ink} tile={mine ? "rgba(255,255,255,0.16)" : (C.bg || "transparent")}/>

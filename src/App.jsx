@@ -1,4 +1,4 @@
-// v178091717164
+// v178091717165
 // PATCHED v35 - BUILD 2026-06-13 - unified 12 card outlines from divider->border (matches the
 //   documented intent: border = card edges); bumped MUSCLE BALANCE / MOST TRAINED / STRENGTH SCORE
 //   headings from muted->sub for contrast. Internal divider separators untouched.
@@ -21,6 +21,7 @@ import { createPortal } from "react-dom";
 import { DndContext, PointerSensor, TouchSensor, KeyboardSensor, useSensor, useSensors, closestCenter } from "@dnd-kit/core";
 import { SortableContext, useSortable, verticalListSortingStrategy, arrayMove, sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
+import { cleanRow, cleanRows } from "./engine/clean.js";
 import { fmtWorkoutDuration, LBS_PER_KG, cvt, dKey, dateFromKey, dateKeyOf, devError, devWarn, freshRecovery, uid, workingDone } from "./engine/core.js";
 import { recoveryTimeHours, recoveryVerdict, computeBodyBattery, computeBodyBatteryTimeline, readRecoveryFrom } from "./engine/health.js";
 import { cardSetParts, historySetsSummary, getExerciseSessions, topSet, calc1RM, detectDeloadNeeded, epley1RM, getLastExerciseSession, getSetPRTypes, historyMaxPRs, isOneSidedBarbell, matchesSession, postWorkoutPayload, progSetCount, progSetsReps, sessionPRNames, sessionVolume, sessionWins, suggestNextSet, weeklyLoadComparison } from "./engine/workout.js";
@@ -156,6 +157,7 @@ export const NAV_CLEARANCE = "calc(86px + env(safe-area-inset-bottom))"; // bott
 //
 // Anything downstream must read AUTH_CALLBACK, never window.location.hash. Other hash routes
 // (#/u/<username>) don't contain access_token and are left untouched.
+const SIGNUP_EMAIL_KEY = "seshd_signup_email";
 const AUTH_CALLBACK = (() => {
   try {
     if (typeof window === "undefined") return null;
@@ -243,7 +245,7 @@ const sb = (() => {
       throw e;
     }
     const text = await res.text();
-    return text ? JSON.parse(text) : null;
+    return text ? cleanRows(path, JSON.parse(text)) : null;
   }
 
   async function rpc(fn, params = {}, token = null) {
@@ -269,7 +271,8 @@ const sb = (() => {
       throw new Error(err.message || res.statusText);
     }
     const text = await res.text();
-    return text ? JSON.parse(text) : null;
+    const out = text ? JSON.parse(text) : null;
+    return /^redeem_(program|workout)/.test(fn) && Array.isArray(out) ? out.map(cleanRow) : out;
   }
 
   // ★ CAPTCHA (Cloudflare Turnstile). AuthScreen renders the widget only when CAPTCHA_SITE_KEY is
@@ -286,6 +289,8 @@ const sb = (() => {
 
   // Auth helpers
   async function signUp(email, password, username, name) {
+    // Remembered so the confirmation link may move a guest's workouts ONLY into the account created here.
+    try { localStorage.setItem(SIGNUP_EMAIL_KEY, String(email || "").trim().toLowerCase()); } catch {}
     const res = await fetch(`${SUPABASE_URL}/auth/v1/signup`, {
       method: "POST",
       headers,
@@ -408,7 +413,7 @@ const sb = (() => {
   }
 
   async function signOut(token) {
-    await fetch(`${SUPABASE_URL}/auth/v1/logout`, {
+    await fetch(`${SUPABASE_URL}/auth/v1/logout?scope=local`, {
       method: "POST",
       headers: authHeaders(token),
     });
@@ -559,7 +564,11 @@ const sb = (() => {
     if (!q.length || !token) return { flushed: 0, remaining: q.length };
     let flushed = 0;
     const remaining = [];
+    // Signed out or switched mid-way: stop, and leave the queue alone. It is not ours to rewrite now.
+    const who = loadSession()?.user?.id;
+    const left = () => loadSession()?.user?.id !== who;
     for (const item of q) {
+      if (left()) return { flushed, remaining: 0 };
       try {
         await query(item.path, { method: item.method, body: item.body, headers_extra: item.headers_extra }, token);
         flushed++;
@@ -571,6 +580,7 @@ const sb = (() => {
     }
     // Keep anything QUEUED WHILE THIS FLUSH WAS AWAITING. Writing `remaining` back over the queue
     // erased those writes (audit, Dec 13: a PR saved offline during a reconnect flush was lost).
+    if (left()) return { flushed, remaining: 0 };
     const seen = new Set(q.map(i => JSON.stringify(i)));
     const added = readQueue().filter(i => !seen.has(JSON.stringify(i)));
     writeQueue([...remaining, ...added]);
@@ -758,8 +768,12 @@ function storageAuthFailed(status, body) { return status === 401 || /jwt|exp\W{1
 
 // Mint a short-lived signed URL for a private group image. The storage RLS SELECT policy only
 // lets members sign, so a non-member's request 403s and returns null (image just doesn't render).
+// ★ A PATH IS SPLICED INTO A URL AND SENT WITH THE VIEWER'S OWN TOKEN, so it must BE a path. The value
+// comes from another member's message; "../" in it once reached any endpoint on the server (Dec 22).
+const STORAGE_PATH_RE = /^[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\.[A-Za-z0-9]{1,8}$/;
+const storagePath = (p) => (typeof p === "string" && STORAGE_PATH_RE.test(p) ? p : null);
 export async function signGroupImage(path, token, out = null) {
-  if (!path || !token) return null;
+  if (!storagePath(path) || !token) return null;
   try {
     const res = await fetch(`${SUPABASE_URL}/storage/v1/object/sign/group-images/${path}`, {
       method: "POST",
@@ -787,7 +801,8 @@ async function deletePublicImage(imageUrl, token) {
   const marker = "/storage/v1/object/public/images/";
   const i = imageUrl.indexOf(marker);
   if (i === -1) return; // not one of ours (external/legacy URL) — nothing to clean up
-  const path = imageUrl.slice(i + marker.length);
+  const path = storagePath(imageUrl.slice(i + marker.length));
+  if (!path) return;
   try {
     await fetch(`${SUPABASE_URL}/storage/v1/object/images/${path}`, {
       method: "DELETE",
@@ -796,7 +811,7 @@ async function deletePublicImage(imageUrl, token) {
   } catch (e) { devWarn("deletePublicImage failed:", e); }
 }
 export async function deleteGroupImage(path, token) {
-  if (!path || !token) return;
+  if (!storagePath(path) || !token) return;
   try {
     await fetch(`${SUPABASE_URL}/storage/v1/object/group-images/${path}`, {
       method: "DELETE",
@@ -847,6 +862,72 @@ export async function refreshAccessToken(usedToken) {
     }).finally(() => { _chatRefresh = null; });
   }
   return _chatRefresh;
+}
+// ── WHOSE DATA IS ON THIS PHONE ─────────────────────────────────────────────────────────────────
+// Signing out clears everything, but a session can also just END (expired, revoked elsewhere), and
+// then the next person to tap Start Tracking saw the last one's workouts, and signing up uploaded
+// them as their own. So the data carries its owner's id and is cleared when someone ELSE takes over.
+// Not on expiry itself: the same person usually comes back, and must not lose anything.
+const DATA_OWNER_KEY = "seshd_data_owner";
+const UNSENT_KEYS = ["seshd_pending_workouts", "seshd_write_queue"];
+function deviceOwner(store) {
+  try { const o = localStorage.getItem(DATA_OWNER_KEY); if (o) return o; } catch {}
+  const id = store?.currentUserId;
+  return UUID_RE.test(String(id || "")) ? id : null;   // saved before the owner key existed
+}
+function clearDeviceData() {
+  try {
+    [SESSION_KEY, WSTART_KEY, LAST_ACTIVITY_KEY, "seshd_rest", "seshd_dismissed_deloads", SK, "seshd_feed_cache",
+      ...UNSENT_KEYS, "seshd_onboarded", "seshd_seen_activity_count", "seshd_activity_seen_at", "seshd_dismissed_activity",
+      "seshd_health_written", "seshd_health_connected", "seshd_explore_seen", DATA_OWNER_KEY, SIGNUP_EMAIL_KEY]
+      .forEach(k => localStorage.removeItem(k));
+  } catch {}
+}
+// What exists ONLY on this phone (unsent work, a workout in progress, progress photos) is never thrown
+// away: it is parked under its owner's id, out of sight, and handed back when they next sign in here.
+const parkedKey = (uid) => `seshd_parked_${uid}`;
+const readJson = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+function parkFor(uid, store, everything) {
+  const old = readJson(parkedKey(uid), {}), p = { ...old, unsent: { ...(old.unsent || {}) } };
+  UNSENT_KEYS.forEach(k => { const v = readJson(k, []); if (v.length) p.unsent[k] = [...(p.unsent[k] || []), ...v]; });
+  if (everything) {
+    const live = {};
+    [SESSION_KEY, WSTART_KEY, LAST_ACTIVITY_KEY].forEach(k => { const v = localStorage.getItem(k); if (v) live[k] = v; });
+    if (live[SESSION_KEY]) p.live = live;
+    const photos = (store?.bodyLog || []).filter(e => e && e.photoData);
+    if (photos.length) p.photos = [...photos, ...(p.photos || []).filter(o => !photos.some(n => n.id === o.id))];
+  }
+  // Read everything first, clear, THEN write: on a full phone the copy only fits once the original is gone.
+  clearDeviceData();
+  if (Object.keys(p.unsent).length || p.live || p.photos) {
+    try { localStorage.setItem(parkedKey(uid), JSON.stringify(p)); } catch (e) { devError("park:", e); }
+  }
+}
+// Returns true when the phone held a different person's data and it was put away.
+function claimDevice(uid, store) {
+  const owner = deviceOwner(store);
+  const switched = !!owner && owner !== uid;
+  if (switched) parkFor(owner, store, true);
+  if (!uid) return switched;
+  try {
+    const p = readJson(parkedKey(uid), null);
+    if (p) {
+      Object.entries(p.unsent || {}).forEach(([k, v]) => { if (UNSENT_KEYS.includes(k)) localStorage.setItem(k, JSON.stringify([...v, ...readJson(k, [])])); });
+      if (p.live && !localStorage.getItem(SESSION_KEY)) Object.entries(p.live).forEach(([k, v]) => localStorage.setItem(k, v));
+      // Photos are merged by loadUserData, and only then dropped from here.
+      if (p.photos) localStorage.setItem(parkedKey(uid), JSON.stringify({ photos: p.photos }));
+      else localStorage.removeItem(parkedKey(uid));
+    }
+    localStorage.setItem(DATA_OWNER_KEY, uid);
+  } catch (e) { devError("claim:", e); }
+  return switched;
+}
+const parkedPhotos = (uid) => readJson(parkedKey(uid), {}).photos || [];
+// Drop the parked photos once the saved store really holds them (a full phone saves without photos).
+function dropParkedPhotos(uid) {
+  const want = parkedPhotos(uid); if (!want.length) return;
+  const have = new Set((readJson(SK, {}).bodyLog || []).filter(e => e?.photoData).map(e => String(e.id)));
+  if (want.every(e => have.has(String(e.id)))) try { localStorage.removeItem(parkedKey(uid)); } catch {}
 }
 export function loadSession() {
   if (_sessionCache !== undefined) return _sessionCache;
@@ -9563,7 +9644,10 @@ function PostImage({ src: rawSrc, C, maxHeight, rounded }) {
   );
 }
 
-export const PostCard = memo(function PostCard({ post, store, currentUserId, onKudos, onComment, onEditComment, onDeleteComment, onLikeComment, onUserClick, onEdit, onDelete, displayUnit, C }) {
+export const PostCard = memo(function PostCard(props) {
+  return <SafeBox name="post"><PostCardInner {...props}/></SafeBox>;
+});
+const PostCardInner = memo(function PostCardInner({ post, store, currentUserId, onKudos, onComment, onEditComment, onDeleteComment, onLikeComment, onUserClick, onEdit, onDelete, displayUnit, C }) {
   const bodyMapData = useBodyMapData();
   const user = store.users.find(u => u.id === post.userId);
   const hasKudos = (post.kudos||[]).includes(currentUserId);
@@ -17572,9 +17656,9 @@ function ProfileScreen({ userId, store, setStore, onOpenCoach, currentUserId, on
   }, [showEdit, user]);
 
   async function saveProfile() {
-    const newName = editName.trim() || user?.name;
-    const newUsername = editUsername.trim().replace(/\s/g, "") || user?.username;
-    const newBio = editBio;
+    const newName = editName.trim().slice(0, 200) || user?.name;
+    const newUsername = editUsername.trim().replace(/[\s@]/g, "").slice(0, 64) || user?.username;
+    const newBio = editBio.slice(0, 2000);
     const parsedAge = parseInt(editAge);
     const newAge = (parsedAge > 0 && parsedAge < 100) ? parsedAge : null;
     // Update local store first (optimistic)
@@ -19261,7 +19345,7 @@ export function PasswordField({ value, onChange, placeholder, autoComplete, inpu
 
 // Shown after the user opens a password-recovery email link (#type=recovery in the URL hash).
 // The recovery session is already saved at this point; this just sets the new password.
-function NewPasswordScreen({ token, onDone, C }) {
+function NewPasswordScreen({ token, email, onDone, C }) {
   const [pw, setPw] = useState("");
   const [pw2, setPw2] = useState("");
   const [loading, setLoading] = useState(false);
@@ -19306,7 +19390,7 @@ function NewPasswordScreen({ token, onDone, C }) {
         padding:"0 24px", paddingTop:"max(env(safe-area-inset-top), 20px)", paddingBottom:"max(env(safe-area-inset-bottom), 24px)" }}>
       <div style={{ maxWidth:380, width:"100%", margin: typing ? "0 auto" : "auto" }}>
         <h1 style={{ fontSize:28, fontWeight:900, color:C.text, marginBottom:6, letterSpacing:-0.8, fontFamily:F }}>Set a new password</h1>
-        <p style={{ fontSize:14, color:C.sub, marginBottom:28, fontFamily:F }}>You're signed in — choose a new password to finish.</p>
+        <p style={{ fontSize:14, color:C.sub, marginBottom:28, fontFamily:F }}>{email ? <>For <b style={{ color:C.text, fontWeight:700, overflowWrap:"anywhere" }}>{email}</b>. If that isn't your account, close this page.</> : "Choose a new password to finish."}</p>
         <PasswordField value={pw} onChange={e => setPw(e.target.value)} placeholder="New password" inputStyle={inputStyle} autoComplete="new-password" C={C} hint/>
         <PasswordField value={pw2} onChange={e => setPw2(e.target.value)} placeholder="Repeat new password" inputStyle={inputStyle} autoComplete="new-password" C={C}/>
         {error && <div style={{ fontSize:13, color:C.red, marginBottom:10, textAlign:"center", lineHeight:1.4 }}>{error}</div>}
@@ -19349,7 +19433,7 @@ function PublicProfileView({ userId, C, onOpenApp }) {
           // handful of rows published a stranger-readable weekly absence window. Ordering is by
           // workout_date for the same reason (created_at is not in the view to order by).
           const wRes = await fetch(`${SUPABASE_URL}/rest/v1/public_workouts?user_id=eq.${userId}&select=id,day_name,exercises,workout_date&order=workout_date.desc&limit=5`, { headers });
-          if (wRes.ok) workouts = await wRes.json();
+          if (wRes.ok) workouts = cleanRows("public_workouts", await wRes.json());
         } catch {}
         if (!cancelled) setState({ loading: false, profile, workouts: Array.isArray(workouts) ? workouts : [], error: null });
       } catch (e) {
@@ -20526,7 +20610,23 @@ function AppInner() {
             const userRes = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
               headers: { "apikey": SUPABASE_KEY, "Authorization": `Bearer ${access_token}` },
             });
-            const user = await userRes.json();
+            const user = userRes.ok ? await userRes.json() : null;
+            if (!user?.id) throw new Error("sign-in link refused");
+            // ★ ANYONE CAN SEND YOU A LINK CARRYING THEIR OWN TOKENS. It must not replace the account
+            // you are signed in to, or move your guest workouts into theirs.
+            const here = loadSession();
+            const guest = localStorage.getItem("seshd_guest") === "1";
+            const guestHasData = guest && (Object.keys(store.history || {}).length > 0 || (store.programs || []).length > 0 || Object.keys(store.prs || {}).length > 0);
+            const signedUpHere = !!user.email && localStorage.getItem(SIGNUP_EMAIL_KEY) === String(user.email).toLowerCase();
+            const owner = deviceOwner(store);
+            // The link type is written by whoever made the link, so "recovery" gets no exemption.
+            const foreign = (here?.user?.id && here.user.id !== user.id) || (owner && owner !== user.id) || (guestHasData && !signedUpHere);
+            if (foreign && !isRecovery) {
+              if (here?.refresh_token) { toast("You're already signed in. Sign out first to use that link.", "error"); throw new Error("sign-in link for another account ignored"); }
+              if (guest) setAuthPrompt({ reason: "Sign in to save your progress", mode: "signin" });
+              setAuthLoading(false);
+              return;
+            }
             const sess = { access_token, refresh_token, expires_in: parseInt(expires_in||"3600"), user };
             // ★ A RECOVERY LINK MUST NOT PERSIST A SESSION UNTIL THE PASSWORD IS ACTUALLY SET.
             // `saveSession` writes the Keychain / Preferences / localStorage copies, and a
@@ -20536,13 +20636,18 @@ function AppInner() {
             // afterwards was inside the account. Held in memory only here; `setSession` alone is
             // enough for NewPasswordScreen to call /auth/v1/user, and the persist happens in
             // onDone once updatePassword has succeeded.
-            if (!isRecovery) saveSession(sess);
+            // The reset screen uses its OWN token, never `session`: with somebody already signed in here,
+            // a token refresh behind it swapped `session` back and changed THEIR password.
+            if (isRecovery) { setRecoverySession({ ...sess, foreign: !!foreign }); setRecoveryNeeded(true); setAuthLoading(false); return; }
+            if (!guest) { if (claimDevice(user.id, store)) resetAccountState(); saveSession(sess); }
             setSession(sess);
-            if (isRecovery) { setRecoverySession(sess); setRecoveryNeeded(true); }
             // (the fragment is already gone — stripped at module load, see AUTH_CALLBACK)
             // If user was a guest, migrate their data
-            if (localStorage.getItem("seshd_guest") === "1") {
+            // (never during a reset: migrating SAVES the session, before the new password exists)
+            if (guest) {
               await migrateGuestData(sess);
+              saveSession(sess);
+              try { localStorage.removeItem(SIGNUP_EMAIL_KEY); } catch {}
             }
             setAuthLoading(false);
             return;
@@ -20575,10 +20680,12 @@ function AppInner() {
       if (!saved?.refresh_token) return;
       try {
         const fresh = await sb.refreshToken(saved.refresh_token);
+        if (loadSession()?.user?.id !== saved.user?.id) return;   // signed out while this was in flight
         const merged = { ...saved, ...fresh };
         saveSession(merged);
         setSession(merged);
       } catch (e) {
+        if (loadSession()?.user?.id !== saved.user?.id) return;   // the PREVIOUS account's refresh failing
         devWarn("Token refresh failed:", e.message);
         // Previously this NEVER signed out, on any failure — a genuinely dead refresh token
         // (password changed elsewhere, revoked, past its lifetime after a long background) left
@@ -20594,13 +20701,13 @@ function AppInner() {
 
   // ── Load user data from Supabase once authenticated ─────────────
   useEffect(() => {
-    if (!token || isGuest) return;
+    if (!token || isGuest || recoveryNeeded) return;   // a reset link shows nothing until the password is set
     loadUserData().then(() => {
       // After data loads, retry any workouts AND queued profile writes that failed to sync earlier
       flushPendingWorkouts();
       try { const tok = tokenRef.current || token; if (tok) sb.flushWriteQueue(tok).catch(()=>{}); } catch {}
     });
-  }, [token, currentUserId, isGuest]);
+  }, [token, currentUserId, isGuest, recoveryNeeded]);
 
   // Persist per-exercise notes, bar-type overrides, and Close Friends picks to the server whenever
   // they change. These used to live only on-device, so a reinstall/new device reset them (and a lost
@@ -20654,6 +20761,7 @@ function AppInner() {
       if (saved?.refresh_token) {
         try {
           const fresh = await sb.refreshToken(saved.refresh_token);
+          if (loadSession()?.user?.id !== saved.user?.id) return;
           const merged = { ...saved, ...fresh };
           saveSession(merged);
           // Sync tokenRef immediately — setSession's re-render (and the effect that
@@ -20662,6 +20770,7 @@ function AppInner() {
           tokenRef.current = merged.access_token || tokenRef.current;
           setSession(merged);
         } catch (e) {
+          if (loadSession()?.user?.id !== saved.user?.id) return;
           devWarn("Foreground token refresh failed:", e.message);
           // Same fix as the 45-min interval refresh: only a genuine rejection signs the user
           // out. Returning here (instead of falling through to loadUserData with a token that's
@@ -20736,13 +20845,7 @@ function AppInner() {
 
         // ── NEW POST ──
         if (table === "posts" && changeType === "INSERT" && rec?.id) {
-          const newPost = {
-            id: rec.id, userId: rec.user_id, type: rec.type, caption: rec.caption || "",
-            imageData: rec.image_url, location: rec.location, workout: rec.workout, run: rec.run,
-            yoga: rec.yoga, achievement: rec.achievement, unit: rec.unit || "lbs", isPR: rec.is_pr,
-            kudos: [], comments: [],
-            createdAt: rec.created_at ? new Date(rec.created_at).getTime() : Date.now(),
-          };
+          const newPost = normalizePostRow(cleanRow({ ...rec, created_at: rec.created_at || new Date().toISOString() }));
           setStore(prev => {
             if ((prev.posts || []).some(p => p.id === newPost.id)) return prev;
             if (newPost.type === "story" || newPost.userId === currentUserId) return prev;
@@ -20818,6 +20921,9 @@ function AppInner() {
     // shows the empty/spinner branch) just because the app came back to the foreground — the
     // "page reloads when I switch back to the app" annoyance. Fresh data still swaps in silently.
     const background = opts.background && dbReady;
+    // ★ SIGNED OUT (or switched) WHILE THIS WAS LOADING: stop, or the last person's data is written
+    // back onto the phone behind the sign-in screen. Checked before every write below.
+    const gone = () => currentUserIdRef.current !== currentUserId;
     if (!background) setDataLoading(true);
     // Until this load succeeds, hold off the prefs save effect — prevents a user switch (or a
     // failed load) from pushing the wrong/empty notes-bar-types-closeFriends back to the server.
@@ -20840,6 +20946,7 @@ function AppInner() {
         fetchAllPages(`workout_history?user_id=eq.${currentUserId}&select=*&order=created_at.desc,id.desc`, tok),
         sb.query(`groups?select=*`, {}, tok).catch(() => null), // null = failed: keep what we have
       ]);
+      if (gone()) return;
       const ownRow = Array.isArray(ownRows) ? ownRows.find(p => p.id === currentUserId) : null;
       const profiles = ownRow
         ? [ownRow, ...((otherProfiles || []).filter(p => p.id !== currentUserId))]
@@ -20946,6 +21053,9 @@ function AppInner() {
 
       // Load posts (from people user follows + own)
       await loadFeed(tok, currentUserId, profiles || []);
+      if (gone()) return;
+      try { localStorage.setItem(DATA_OWNER_KEY, currentUserId); } catch {}
+      setTimeout(() => { if (!gone()) dropParkedPhotos(currentUserId); }, 5000);
 
       setStore(prev => {
       const sameUser_ = prev.currentUserId === currentUserId;
@@ -21069,8 +21179,9 @@ function AppInner() {
         // photo. Re-attach by entry id, falling back to date for rows minted before ids.
         bodyLog: (() => {
           const srv = (Array.isArray(me?.body_log) && me.body_log.length) ? me.body_log : null;
-          const loc = (prev.currentUserId === currentUserId && Array.isArray(prev.bodyLog)) ? prev.bodyLog : [];
-          if (!srv) return loc;
+          const own = (prev.currentUserId === currentUserId && Array.isArray(prev.bodyLog)) ? prev.bodyLog : [];
+          const loc = [...parkedPhotos(currentUserId).filter(p => !own.some(o => o.id === p.id && o.photoData)), ...own];
+          if (!srv) return loc.filter((e, i) => loc.findIndex(x => x.id === e.id) === i);
           const photoBy = new Map();
           for (const e of loc) if (e && e.photoData) { if (e.id) photoBy.set(String(e.id), e.photoData); if (e.date) photoBy.set("d:" + e.date, e.photoData); }
           if (!photoBy.size) return srv;
@@ -21306,6 +21417,7 @@ function AppInner() {
           commentPeers = (rows || []).map(c => ({ id: c.id, postId: c.post_id, userId: c.user_id, text: c.text || "", createdAt: new Date(c.created_at).getTime() }));
         }
       } catch (e) { devError("activity sources:", e); }
+      if (gone()) return;
 
       setStore(prev => ({
         ...prev,
@@ -21333,10 +21445,12 @@ function AppInner() {
       setDbReady(true);
     } catch (e) {
       devError("loadUserData error:", e);
+      if (gone()) return;
       // One silent retry before alarming the user — a single blip (token rotation race,
       // cold start, flaky mobile signal) shouldn't flash "check connection" at login.
       if (attempt === 0) {
         await new Promise(r => setTimeout(r, 1500));
+        if (gone()) return;
         return loadUserData(1, opts);
       }
       toast("Couldn't load your data — check connection", "error");
@@ -21390,7 +21504,7 @@ function AppInner() {
           ? sb.query(`posts?user_id=eq.${uid}&${SEL}&order=created_at.desc&limit=200`, {}, tok).catch(() => [])
           : Promise.resolve([]),
       ]);
-      if (!pagePosts) return;
+      if (!pagePosts || (uid && currentUserIdRef.current !== uid)) return;
       // De-dupe by id — your recent posts are in both lists.
       const seenIds = new Set((pagePosts || []).map(p => p.id));
       const posts = [...pagePosts, ...((ownPosts || []).filter(p => !seenIds.has(p.id)))];
@@ -21488,6 +21602,7 @@ function AppInner() {
     if (!data || !data.access_token) {
       throw new Error("Sign in failed. Please check your credentials and try again.");
     }
+    if (data.user?.id && claimDevice(data.user.id, store)) resetAccountState();
     saveSession(data);
     setSession(data);
   }
@@ -21497,6 +21612,16 @@ function AppInner() {
     const tok = authData.access_token;
     const newUserId = authData.user.id;
     if (!tok || !newUserId) return;
+    // A guest store has no account id. One that does is a signed-in person's data left behind by an
+    // expired session, and must never be uploaded into somebody else's account.
+    if (claimDevice(newUserId, store)) {
+      try { localStorage.removeItem("seshd_guest"); } catch {}
+      resetAccountState();
+      setIsGuest(false);
+      toast("This phone had another account's workouts, so they weren't added to yours", "error");
+      saveSession(authData); setSession(authData);
+      return;
+    }
     // Sync theme BEFORE the hasGuestData early-return, unconditionally: AuthScreen's own signup
     // upsert only fires when signup returns an access_token immediately, which email confirmation
     // (on since July 30 — see CLAUDE.md) prevents for the dominant real signup. The account then
@@ -21717,7 +21842,17 @@ function AppInner() {
   }
 
   async function handleSignOut() {
-    try { await sb.signOut(token); } catch {}
+    // Tell the server, but never wait long for it: a stalled request must not delay clearing the phone.
+    // push_token first, or this phone keeps showing the signed-out person's messages.
+    const tok = tokenRef.current || token, uid_ = currentUserId;
+    currentUserIdRef.current = null;   // anything still loading for this account stops writing now
+    await Promise.race([
+      (async () => {
+        try { await sb.query(`profiles?id=eq.${uid_}`, { method: "PATCH", body: JSON.stringify({ push_token: null }) }, tok); } catch {}
+        try { await sb.signOut(tok); } catch {}
+      })(),
+      new Promise(res => setTimeout(res, 3000)),
+    ]);
     clearSession();
     // AN IN-PROGRESS WORKOUT IS NOT PART OF THE SESSION KEY, so signing out used to leave it on the
     // device — and WorkoutTracker's restore has no owner check (the blob carries no userId). Sign
@@ -21738,37 +21873,12 @@ function AppInner() {
     // Clearing all four here means `loadStore()` right below returns genuinely clean defaults, and
     // `loadUserData`'s own `prev.currentUserId === currentUserId` guards (see the bodyLog/prEvents/
     // etc. comment there) become a no-op safety net rather than the only line of defense.
-    try {
-      localStorage.removeItem(SESSION_KEY);
-      localStorage.removeItem(WSTART_KEY);
-      localStorage.removeItem(LAST_ACTIVITY_KEY);
-      localStorage.removeItem("seshd_rest");
-      localStorage.removeItem("seshd_dismissed_deloads");
-      localStorage.removeItem(SK);
-      localStorage.removeItem("seshd_feed_cache");
-      localStorage.removeItem("seshd_pending_workouts");
-      localStorage.removeItem("seshd_write_queue");
-      // Found in an independent audit of the fix above: without this, the next person to sign UP
-      // (not sign in) on this device would have this stale "already onboarded" flag from the
-      // previous account and silently skip the whole first-run flow — no goal questions, no
-      // starter program. Safe to clear unconditionally: a RETURNING user's onboarding state is
-      // gated on server data (store.seenOnboarding / real history), never on this local flag alone
-      // (see the `onboardedLocally` check), so clearing it can only ever affect a genuinely new
-      // account, which should see onboarding anyway.
-      localStorage.removeItem("seshd_onboarded");
-      // ★ THE TWO ACTIVITY KEYS, found by the audit of the Activity expansion. Same shared-phone
-      // family as everything above, and the same "one key that didn't get copied" shape: this
-      // list grew twice for exactly this reason and neither pass reached these.
-      // `seshd_seen_activity_count` is a persisted BASELINE, so the next account to sign in on
-      // this phone inherits the previous one's number and sees NO badge until its own activity
-      // exceeds it — and this release makes that number much larger, because the count now
-      // includes follows and coach redemptions. `seshd_dismissed_activity` cannot mis-hide across
-      // accounts (its keys embed server uuids) but it is still the previous person's data sitting
-      // on the device, and it grows to MAX_DISMISSED_ACTIVITY entries.
-      localStorage.removeItem("seshd_seen_activity_count");
-      localStorage.removeItem("seshd_activity_seen_at");
-      localStorage.removeItem("seshd_dismissed_activity");
-    } catch {}
+    // Clears every per-account key (the list is clearDeviceData; add new ones THERE), keeping only
+    // workouts and edits that never reached the server, parked for the next time they sign in.
+    if (UUID_RE.test(String(uid_ || ""))) parkFor(uid_, store, false); else clearDeviceData();
+    resetAccountState();
+  }
+  function resetAccountState() {
     setSession(null);
     setStore(loadStore());
     // CLEARING THE KEYS IS NOT ENOUGH ON ITS OWN. Both are `useState` initialisers, which run
@@ -21802,6 +21912,7 @@ function AppInner() {
         const saved = loadSession();
         if (!saved?.refresh_token) return null;
         const fresh = await sb.refreshToken(saved.refresh_token);
+        if (loadSession()?.user?.id !== saved.user?.id) return null;
         const merged = { ...saved, ...fresh };
         saveSession(merged);
         tokenRef.current = merged.access_token || tokenRef.current;
@@ -22604,8 +22715,12 @@ function AppInner() {
     catch { return; }
     if (!pending.length) return;
     const stillPending = [];
+    // Same rule as flushWriteQueue: a late failure must not put one person's workouts back on the
+    // phone after they signed out, where the next person would send them as their own.
+    const who = currentUserIdRef.current;
     for (const item of pending) {
       const result = await handleSaveWorkout(item.data);
+      if (currentUserIdRef.current !== who) return;
       if (!result || result.ok !== true) {
         stillPending.push(item); // keep for next time
       }
@@ -23111,12 +23226,25 @@ function AppInner() {
   }
 
   // ── Password-recovery landing: force the new-password screen before anything else ──
-  if (session && recoveryNeeded) {
-    return <NewPasswordScreen C={C} token={session.access_token}
-      onDone={() => {
-        // The password is now set, so this browser is genuinely the account owner's — persist.
-        if (recoverySession) { saveSession(recoverySession); setRecoverySession(null); }
+  if (recoverySession && recoveryNeeded) {
+    const rs = recoverySession;
+    return <NewPasswordScreen C={C} token={rs.access_token} email={rs.user?.email}
+      onDone={async () => {
+        setRecoverySession(null);
         setRecoveryNeeded(false);
+        const { foreign, ...sess } = rs;
+        if (foreign) {
+          // Somebody else's account or a guest's workouts are on this device: the password is changed,
+          // but nobody is switched and nothing moves. They sign in themselves if they want that.
+          toast("Password updated. Sign in with it to use that account.", "success");
+          if (isGuest) setAuthPrompt({ reason: "Password updated. Sign in to continue.", mode: "signin" });
+          else { const mine = loadSession(); if (mine?.refresh_token) setSession(mine); }
+          return;
+        }
+        // The password is now set, so this browser is genuinely the account owner's: persist.
+        if (isGuest) await migrateGuestData(sess);
+        else if (claimDevice(sess.user?.id, store)) resetAccountState();
+        saveSession(sess); setSession(sess);
         toast("Password updated — you're signed in", "success");
       }}/>;
   }
@@ -23135,6 +23263,7 @@ function AppInner() {
     return <>{renderPostOverlay(true)}<Suspense fallback={authScreenFallback}><AuthScreen
       onAuth={handleAuth}
       onGuest={() => {
+        if (claimDevice(null, store)) resetAccountState();
         try { localStorage.setItem("seshd_guest", "1"); } catch {}
         // Seed a local guest user record so the app shell works
         setStore(p => {
@@ -23164,7 +23293,7 @@ function AppInner() {
       onGuest={() => setAuthPrompt(null)}
       C={C}
       theme={store.theme || "light"}
-      initialMode="signup"
+      initialMode={authPrompt.mode || "signup"}
       promptReason={authPrompt.reason}
     /></Suspense>;
   }
@@ -24949,6 +25078,13 @@ export function reloadForStaleChunk() {
   } catch { return false; }
   try { window.location.reload(); } catch { return false; }
   return true;
+}
+// One bad post, message or tile fails on its own instead of taking the whole app down with it.
+export class SafeBox extends Component {
+  constructor(props) { super(props); this.state = { failed: false }; }
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch(error) { try { reportError(error?.message || String(error), error?.stack || "", "SafeBox:" + (this.props.name || "")); } catch {} }
+  render() { return this.state.failed ? (this.props.fallback ?? null) : this.props.children; }
 }
 class ErrorBoundary extends Component {
   constructor(props) { super(props); this.state = { hasError: false, msg: "", reloading: false }; }

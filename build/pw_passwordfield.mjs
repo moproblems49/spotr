@@ -16,7 +16,7 @@ async function newPage() {
   page.setDefaultTimeout(5000);
   page.on("pageerror", e => { fails++; console.log("  PAGEERROR:", e.message.slice(0, 140)); });
   await page.route("**/auth/v1/**", r => r.fulfill({ status: 200, contentType: "application/json",
-    body: JSON.stringify({ access_token: "t", refresh_token: "r", user: { id: ME, email: "m@e.com" } }) }));
+    body: JSON.stringify({ id: ME, email: "m@e.com", access_token: "t", refresh_token: "r", user: { id: ME, email: "m@e.com" } }) }));
   await page.route("**/rest/v1/**", r => r.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
   return page;
 }
